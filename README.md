@@ -13,6 +13,10 @@ On an iPad (or anywhere else):
 
 By hand: put `main.js`, `manifest.json` and `styles.css` from the latest release in `.obsidian/plugins/pdf-desk/` inside your vault, then restart Obsidian.
 
+## Books and slides
+
+Portrait PDFs open like a book: two pages side by side, swipe sideways to turn. Landscape PDFs open like a flip chart: two slides stacked, swipe up to flip to the next. The first page decides which. In Focus, drag a slide sideways to reach its notes column.
+
 ## Where your work is saved
 
 `Paper.pdf` gets a note beside it called `Paper.desk.md`. It lists your booklets and bookmarks as links, followed by the ink. Anything you write above the PDF Desk section is kept. The PDF itself is never changed.

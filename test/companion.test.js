@@ -23,6 +23,9 @@ test('text outside the markers is kept', () => {
 });
 test('damaged data is refused, not treated as empty', () => {
  const t = updateCompanion('', data, 'P.pdf');
- assert.throws(() => parseCompanion(t.replace('"ink"', '"ikn"'))); assert.throws(() => parseCompanion(t.replace('%% pdf-desk:end %%', ''))); assert.throws(() => parseCompanion(t.replace('pdf-desk-data 1', 'pdf-desk-data 2')), /newer/);
+ assert.throws(() => parseCompanion(t.replace('"ink"', '"ikn"'))); assert.throws(() => parseCompanion(t.replace('%% pdf-desk:end %%', ''))); assert.throws(() => parseCompanion(t.replace('pdf-desk-data 1', 'pdf-desk-data 3')), /newer/);
  assert.throws(() => parseCompanion(t.replace(/\}\n%%/, '\n%%'))); assert.equal(parseCompanion('My own note'), null);
+});
+test('stacked slides are marked, so older versions leave the file alone', () => {
+ const t = updateCompanion('', { ...data, up: true }, 'P.pdf'); assert.match(t, /pdf-desk-data 2/); assert.equal(parseCompanion(t).up, true); assert.equal(parseCompanion(updateCompanion('', data, 'P.pdf')).up, undefined);
 });
