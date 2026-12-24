@@ -1,0 +1,97 @@
+/* PDF Desk. Generated once from the prototype, now edited by hand. */
+.pdf-desk{--bar:#fff;--ink:#1f1f22;--dim:#5c5c63;--line:#cfcfd2;--desk:#dcdcda;--acc:#6a45d8;--on:#ebe5fc;--bad:#c02a2f;--onacc:#fff}
+.pdf-desk.is-dark{--bar:#2b2b2d;--ink:#ececee;--dim:#a9a9b1;--line:#434348;--desk:#1b1b1c;--acc:#a48bff;--on:#40365f;--bad:#ff8a86;--onacc:#1b1b1c}
+.workspace-leaf-content[data-type="pdf-desk"] .view-content{padding:0;overflow:hidden}
+.pdf-desk{position:relative;width:100%;height:100%;outline:none;container:pdfdesk/size}
+.pdf-desk *{box-sizing:border-box;min-width:0}
+.pdf-desk [hidden]{display:none!important}
+.pdf-desk{background:var(--desk);color:var(--ink);font:15px/1.4 Inter,-apple-system,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.pdf-desk canvas.lay{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.pdf-desk #pd-live{pointer-events:none}
+.pdf-desk .bar{position:absolute;left:10px;right:10px;display:flex;gap:8px;align-items:center;justify-content:space-between;pointer-events:none;flex-wrap:wrap}
+.pdf-desk .bar>*{pointer-events:auto}
+.pdf-desk #pd-top{top:10px}
+.pdf-desk #pd-bot{bottom:10px;transition:opacity .2s}
+.pdf-desk.writing #pd-bot{opacity:.15}
+.pdf-desk.writing #pd-bot *{pointer-events:none}
+.pdf-desk .grp{display:flex;align-items:center;gap:2px;background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:3px}
+.pdf-desk button{box-shadow:none;font:inherit;color:inherit;background:none;border:0;border-radius:9px;min-width:44px;height:44px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;touch-action:manipulation}
+.pdf-desk button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.pdf-desk button[aria-pressed=true]{background:var(--on);color:var(--acc)}
+.pdf-desk button:disabled{opacity:.35}
+.pdf-desk svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.pdf-desk .sep{width:1px;height:26px;background:var(--line);margin:0 4px}
+.pdf-desk .sw{min-width:34px;padding:0}
+.pdf-desk .sw i{width:18px;height:18px;border-radius:50%;background:var(--c)}
+.pdf-desk .sw[aria-pressed=true] i{outline:2px solid var(--acc);outline-offset:3px}
+.pdf-desk .sz{min-width:34px;padding:0}
+.pdf-desk .sz i{border-radius:50%;background:currentColor}
+.pdf-desk #pd-name{max-width:190px;padding:0 12px;height:52px}
+.pdf-desk #pd-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pdf-desk #pd-strip{flex:1;display:flex;gap:8px;overflow-x:auto;padding:6px;touch-action:pan-x;scrollbar-width:none;background:var(--bar);border:1px solid var(--line);border-radius:12px}
+.pdf-desk #pd-strip button{position:relative;flex:none;height:auto;padding:4px 4px 1px;gap:1px;flex-direction:column;font-size:13px;color:var(--dim)}
+.pdf-desk #pd-strip div{display:flex;gap:1px}
+.pdf-desk #pd-strip canvas{height:54px;display:block;background:#8883;outline:1px solid var(--line)}
+.pdf-desk #pd-strip b{position:absolute;top:0;right:0;width:11px;height:11px;border-radius:50%;background:var(--acc);border:2px solid var(--bar)}
+.pdf-desk #pd-pg{min-width:78px;text-align:center;font-variant-numeric:tabular-nums;font-size:14px}
+.pdf-desk .pop{position:absolute;background:var(--bar);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 8px 30px #0004;max-width:calc(100cqw - 20px)}
+.pdf-desk .pop button{width:100%;justify-content:flex-start;text-align:left}
+.pdf-desk input:not([type=file]){font-size:16px;line-height:1.3;font-family:inherit;width:100%;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:var(--desk);color:var(--ink);-webkit-user-select:text;user-select:text}
+.pdf-desk input:focus-visible{outline:2px solid var(--acc);outline-offset:0}
+.pdf-desk #pd-toc{left:10px;width:360px;padding:0;display:flex;flex-direction:column;overflow:hidden}
+.pdf-desk .tabs{display:flex;gap:4px;overflow-x:auto;flex:none;padding:6px;border-bottom:1px solid var(--line);touch-action:pan-x;scrollbar-width:none}
+.pdf-desk .tabs button{width:auto;flex:none;max-width:180px;white-space:nowrap}
+.pdf-desk #pd-addtab{font-size:22px;justify-content:center}
+.pdf-desk .body{overflow-y:auto;touch-action:pan-y;padding:6px;flex:1}
+.pdf-desk .body .line{height:auto;min-height:44px;padding-block:6px}
+.pdf-desk .line span{flex:1;white-space:pre-wrap;overflow-wrap:anywhere}
+.pdf-desk .line small{color:var(--dim);font-size:14px}
+.pdf-desk .rib{width:11px;height:19px;flex:none;clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%)}
+.pdf-desk #pd-mk{width:320px;padding:12px}
+.pdf-desk #pd-mk label,.pdf-desk #pd-mk p,.pdf-desk .body label,.pdf-desk .body p{display:block;margin:6px 4px;font-size:14px;color:var(--dim)}
+.pdf-desk .sws{display:flex;justify-content:space-between;padding:6px 0}
+.pdf-desk .pop .sws button{width:38px;justify-content:center}
+.pdf-desk .chips{display:flex;flex-wrap:wrap;gap:6px;max-height:150px;overflow-y:auto}
+.pdf-desk .pop .chips button{width:auto;max-width:100%;border:1px solid var(--line)}
+.pdf-desk .chips .rib{opacity:.35}
+.pdf-desk .chips .has .rib{opacity:1}
+.pdf-desk .chips .has{border-color:var(--acc)!important}
+.pdf-desk .chips .has::after{content:"\2713";color:var(--acc)}
+.pdf-desk .chips span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pdf-desk #pd-mkdel{max-width:200px;white-space:normal;text-align:left;line-height:1.2}
+.pdf-desk .rowf{display:flex;gap:6px;padding:8px 0}
+.pdf-desk .pop .rowf button{width:auto;justify-content:center;flex:none}
+.pdf-desk .rowf input{flex:1}
+.pdf-desk .end{justify-content:flex-end}
+.pdf-desk .pop .rowf #pd-mkdel,.pdf-desk .pop .rowf #pd-ldel{margin-right:auto;color:var(--bad)}
+.pdf-desk .pop .go{background:var(--acc);color:var(--onacc)}
+.pdf-desk #pd-exit{border-left:1px solid var(--line);border-radius:0 12px 12px 0;height:52px;white-space:nowrap;color:var(--acc)}
+.pdf-desk #pd-menu{right:10px;top:72px;width:270px}
+.pdf-desk #pd-menu button[aria-pressed=true]::after{content:"On";margin-left:auto}
+.pdf-desk #pd-menu button[aria-pressed=false]::after{content:"Off";margin-left:auto;color:var(--dim)}
+.pdf-desk #pd-selb{display:flex}
+.pdf-desk #pd-selb button{width:auto}
+.pdf-desk #pd-toast{position:absolute;left:50%;top:78px;transform:translateX(-50%);background:var(--ink);color:var(--desk);padding:9px 16px;border-radius:12px;max-width:min(560px,calc(100cqw - 32px));text-align:center;pointer-events:none}
+@container pdfdesk (max-width:1100px){
+.pdf-desk #pd-strip{order:-1;flex-basis:100%}
+}
+@container pdfdesk (max-width:840px){
+.pdf-desk #pd-top .tools{order:3;margin:auto}
+.pdf-desk #pd-top{justify-content:space-between}
+.pdf-desk #pd-toast{top:128px}
+}
+@container pdfdesk (max-width:560px){
+.pdf-desk #pd-name{max-width:120px}
+.pdf-desk #pd-exit{font-size:14px;padding:0 8px}
+.pdf-desk .lbl{display:none}
+.pdf-desk .tools button{min-width:34px;padding:0}
+.pdf-desk .tools .sw,.pdf-desk .tools .sz{min-width:21px}
+.pdf-desk #pd-pagesb{display:none}
+.pdf-desk #pd-views button{font-size:14px;min-width:0}
+.pdf-desk .sep{display:none}
+.pdf-desk #pd-pg{min-width:58px}
+.pdf-desk #pd-bot .grp button{padding:0 6px}
+.pdf-desk #pd-bot .nav button{min-width:32px;padding:0}
+.pdf-desk #pd-bot .grp{gap:0}
+}
+body:not(.is-mobile) .pdf-desk #pd-bot{bottom:32px}

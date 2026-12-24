@@ -1,1 +1,24 @@
-# pdf-desk
+# PDF Desk
+
+Read PDFs in Obsidian as an open book on a large desk. Write with a pen, keep scrap work beside each spread, and collect pages into booklets.
+
+## Install
+
+On an iPad (or anywhere else):
+
+1. In Obsidian, open Settings > Community plugins, turn community plugins on, then install and enable **BRAT**.
+2. Open the command palette and run **BRAT: Plugins: Add a beta plugin for testing**.
+3. Paste `https://github.com/ishearer-eng/pdf-desk`, choose the latest version, and add it.
+4. If it is not on already, turn on PDF Desk in Settings > Community plugins.
+
+By hand: put `main.js`, `manifest.json` and `styles.css` from the latest release in `.obsidian/plugins/pdf-desk/` inside your vault, then restart Obsidian.
+
+## Where your work is saved
+
+`Paper.pdf` gets a note beside it called `Paper.desk.md`. It lists your booklets and bookmarks as links, followed by the ink. Anything you write above the PDF Desk section is kept. The PDF itself is never changed.
+
+## Develop
+
+`npm install`, `npm run build`, `npm test`. The build writes `main.js`; Obsidian needs that, `manifest.json` and `styles.css`.
+
+To release, change `version` in `manifest.json` and push to `main`. GitHub Actions tests, builds and publishes it.

@@ -1,0 +1,137 @@
+import { App, FileView, FuzzySuggestModal, FuzzyMatch, Notice, Plugin, TFile, WorkspaceLeaf, loadPdfJs, normalizePath } from 'obsidian';
+// @ts-ignore plain JavaScript modules
+import { mountDesk } from './desk.js';
+// @ts-ignore
+import { companionPath, parseCompanion, updateCompanion } from './companion.js';
+
+const VIEW = 'pdf-desk';
+interface Options { notes?: boolean; finger?: boolean; paper?: 'light' | 'dark' | null; greeted?: boolean }
+
+export default class PdfDesk extends Plugin {
+ options: Options = {};
+
+ async onload() {
+  this.options = Object.assign({}, await this.loadData());
+  this.registerView(VIEW, leaf => new DeskView(leaf, this));
+  this.addRibbonIcon('book-open', 'Open a PDF on the desk', () => this.pick());
+  this.addCommand({ id: 'open', name: 'Open a PDF', callback: () => this.pick() });
+  this.addCommand({ id: 'import', name: 'Import a PDF from this device', callback: () => this.importPdf() });
+  this.addCommand({ id: 'open-current', name: 'Open the current PDF on the desk', checkCallback: checking => {
+   const f = this.app.workspace.getActiveFile(); if (f?.extension.toLowerCase() != 'pdf' || this.app.workspace.getActiveViewOfType(DeskView)) return false;
+   if (!checking) this.open(f); return true;
+  } });
+  this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
+   if (file instanceof TFile && file.extension.toLowerCase() == 'pdf') menu.addItem(i => i.setTitle('Open on the desk').setIcon('book-open').setSection('open').onClick(() => this.open(file)));
+  }));
+  this.registerEvent(this.app.workspace.on('css-change', () => this.each(v => v.desk?.theme())));
+  this.registerEvent(this.app.vault.on('modify', f => this.each(v => v.changed(f.path))));
+  this.registerEvent(this.app.vault.on('create', f => this.each(v => v.changed(f.path))));
+  this.registerEvent(this.app.vault.on('rename', (f, old) => { if (f instanceof TFile && f.extension.toLowerCase() == 'pdf') this.follow(f, old); }));
+  this.registerObsidianProtocolHandler(VIEW, p => {
+   const f = p.file && this.app.vault.getAbstractFileByPath(normalizePath(p.file));
+   if (f instanceof TFile) this.open(f, Number(p.page) || undefined); else new Notice('That PDF is not in this vault.');
+  });
+ }
+
+ each(f: (v: DeskView) => void) { for (const l of this.app.workspace.getLeavesOfType(VIEW)) if (l.view instanceof DeskView) f(l.view); }
+
+ pick() { new PdfPicker(this.app, this).open(); }
+
+ async open(file: TFile, page?: number) {
+  const { workspace } = this.app, had = workspace.getLeavesOfType(VIEW).find(l => l.view instanceof DeskView && l.view.file == file);
+  if (had) { await workspace.revealLeaf(had); if (page) (had.view as DeskView).goto(page); return; }
+  const now = workspace.getActiveViewOfType(FileView), leaf = workspace.getLeaf(now && now.file != file && !(now instanceof DeskView) ? 'tab' : false);
+  await leaf.setViewState({ type: VIEW, state: { file: file.path }, active: true }, page ? { page } : undefined); await workspace.revealLeaf(leaf);
+ }
+
+ importPdf() {
+  const input = createEl('input', { type: 'file', attr: { accept: 'application/pdf,.pdf' } });
+  input.onchange = async () => {
+   const f = input.files?.[0]; if (!f) return;
+   try {
+    const path = await this.app.fileManager.getAvailablePathForAttachment(/\.pdf$/i.test(f.name) ? f.name : f.name + '.pdf', this.app.workspace.getActiveFile()?.path);
+    await this.open(await this.app.vault.createBinary(path, await f.arrayBuffer()));
+   } catch (e) { console.error(e); new Notice('That PDF could not be added to the vault.'); }
+  };
+  input.click();
+ }
+
+ // Renaming or moving a PDF takes its notes file along.
+ async follow(pdf: TFile, old: string) {
+  const at = this.app.loadLocalStorage('pdf-desk:' + old); if (at != null) { this.app.saveLocalStorage('pdf-desk:' + pdf.path, at); this.app.saveLocalStorage('pdf-desk:' + old, null); }
+  const views: DeskView[] = []; this.each(v => { if (v.file == pdf) views.push(v); });
+  const from = this.app.vault.getAbstractFileByPath(companionPath(old)), to = companionPath(pdf.path);
+  if (from instanceof TFile && !this.app.vault.getAbstractFileByPath(to)) try { await this.app.fileManager.renameFile(from, to); } catch (e) { console.error(e); new Notice(`The notes for ${pdf.name} could not be moved with it. They are still in ${from.path}.`, 10000); }
+  views.forEach(v => v.desk?.rename?.(pdf.basename));
+ }
+
+ saveOptions(o: Options) { const next = { ...this.options, ...o }; if (JSON.stringify(next) == JSON.stringify(this.options)) return; this.options = next; void this.saveData(next); }
+}
+
+class DeskView extends FileView {
+ desk: any = null; private written: string | null = null; private queue: Promise<void> = Promise.resolve(); private page?: number; private turn = 0; private pdf = ''; private locked = false;
+ constructor(leaf: WorkspaceLeaf, private plugin: PdfDesk) { super(leaf); this.navigation = true; }
+ getViewType() { return VIEW; }
+ getIcon() { return 'book-open'; }
+ getDisplayText() { return this.file?.basename ?? 'PDF Desk'; }
+ canAcceptExtension(ext: string) { return ext == 'pdf'; }
+
+ setEphemeralState(state: any) {
+  super.setEphemeralState(state); const n = state?.page ?? Number(/page=(\d+)/.exec(state?.subpath ?? '')?.[1]); if (n) this.goto(n);
+ }
+ goto(n: number) { this.page = n; this.desk?.goto(n); }
+
+ private notes() { const f = this.app.vault.getAbstractFileByPath(companionPath(this.file!.path)); return f instanceof TFile ? f : null; }
+
+ async onLoadFile(file: TFile) {
+  const me = ++this.turn, { app, plugin } = this; this.contentEl.empty(); this.written = null; this.locked = false;
+  const pane = this.contentEl.createDiv(), desk = this.desk = mountDesk(pane, {
+   isDark: () => document.body.classList.contains('theme-dark'),
+   options: () => plugin.options, saveOptions: (o: Options) => plugin.saveOptions(o),
+   save: (data: any) => { this.queue = this.queue.then(() => this.write(file, data)); },
+   savePosition: (spread: number) => app.saveLocalStorage('pdf-desk:' + file.path, { spread }) /* Obsidian drops a bare 0 */,
+   pick: () => plugin.pick(),
+   copyLink: async (page: number, label: string) => {
+    const url = `obsidian://pdf-desk?vault=${encodeURIComponent(app.vault.getName())}&file=${encodeURIComponent(file.path)}&page=${page}`.replace(/[()]/g, c => (c == '(' ? '%28' : '%29'));
+    await navigator.clipboard.writeText(`[${file.basename.replace(/[[\]]/g, '')}, ${label}](${url})`); new Notice('Link copied. Paste it into any note.');
+   },
+   openNotes: async () => { await this.queue; const f = this.notes(); if (f) await app.workspace.getLeaf('tab').openFile(f); else new Notice('Nothing to show yet. The notes file is created when you first write or bookmark.'); },
+  });
+  try {
+   const notes = this.notes(); let data = null;
+   if (notes) try { this.written = await app.vault.read(notes); data = parseCompanion(this.written); } catch (e) { console.error(e); this.locked = true; new Notice(`${notes.name} could not be read, so nothing you write now will be saved. ${(e as Error).message}.`, 0); }
+   const [lib, bytes] = await Promise.all([loadPdfJs(), app.vault.readBinary(file)]);
+   const pdf = await lib.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false }).promise;
+   if (me != this.turn) return void pdf.destroy();
+   const at = app.loadLocalStorage('pdf-desk:' + file.path); await desk.open(pdf, file.basename, data, at?.spread ?? -1, this.page); this.page = undefined;
+  } catch (e) {
+   console.error(e); if (me == this.turn) desk.fail((e as Error).name == 'PasswordException' ? 'This PDF needs a password, which PDF Desk cannot ask for yet.' : 'This file could not be opened as a PDF.');
+  }
+ }
+
+ async onUnloadFile(file: TFile) { this.turn++; this.desk?.destroy(); this.desk = null; await this.queue; await super.onUnloadFile(file); }
+
+ private async write(file: TFile, data: any) {
+  if (this.locked) return;
+  const { vault } = this.app, path = companionPath(file.path), old = vault.getAbstractFileByPath(path);
+  try {
+   if (old instanceof TFile) await vault.process(old, text => { parseCompanion(text); return (this.written = updateCompanion(text, data, file.path)); });
+   else if (data.ink.length || data.lists.length || data.marks.length) { this.written = updateCompanion('', data, file.path); await vault.create(path, this.written!); }
+  } catch (e) { console.error(e); new Notice(`Your latest changes to ${file.name} were not saved. ${(e as Error).message}.`, 10000); }
+ }
+
+ // Someone else changed the notes file: another device through sync, another pane, or you.
+ async changed(path: string) {
+  if (!this.file || !this.desk || path != companionPath(this.file.path)) return; const f = this.notes(); if (!f) return;
+  await this.queue; const text = await this.app.vault.read(f); if (text == this.written || !this.desk) return;
+  try { const before = this.written && parseCompanion(this.written), data = parseCompanion(text); this.written = text; this.locked = false; if (data && JSON.stringify(data) != JSON.stringify(before)) this.desk.adopt(data); } catch (e) { console.error(e); }
+ }
+}
+
+class PdfPicker extends FuzzySuggestModal<TFile | null> {
+ constructor(app: App, private plugin: PdfDesk) { super(app); this.setPlaceholder('Choose a PDF'); }
+ getItems() { return [null, ...this.app.vault.getFiles().filter(f => f.extension.toLowerCase() == 'pdf').sort((a, b) => b.stat.mtime - a.stat.mtime)]; }
+ getItemText(f: TFile | null) { return f ? f.path : 'Import from this device…'; }
+ renderSuggestion(m: FuzzyMatch<TFile | null>, el: HTMLElement) { super.renderSuggestion(m, el); }
+ onChooseItem(f: TFile | null) { if (f) void this.plugin.open(f); else this.plugin.importPdf(); }
+}

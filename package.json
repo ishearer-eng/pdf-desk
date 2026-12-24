@@ -1,0 +1,17 @@
+{
+  "name": "pdf-desk",
+  "version": "0.1.0",
+  "scripts": {
+    "test": "node --test",
+    "build": "tsc && node esbuild.config.mjs",
+    "dev": "node esbuild.config.mjs --watch"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "obsidian": "^1.16.0",
+    "typescript": "^7.1.2"
+  },
+  "private": "true",
+  "type": "module"
+}

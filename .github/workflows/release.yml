@@ -1,0 +1,26 @@
+name: Release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Publish a release if this version has none yet
+        run: |
+          v=$(node -p "require('./manifest.json').version")
+          if gh release view "$v" >/dev/null 2>&1; then echo "$v is already released"; exit 0; fi
+          gh release create "$v" main.js manifest.json styles.css --title "$v" --target "$GITHUB_SHA" --generate-notes

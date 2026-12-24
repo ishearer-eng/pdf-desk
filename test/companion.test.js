@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { companionPath, decodeStroke, encodeStroke, parseCompanion, updateCompanion } from '../src/companion.js';
+
+const data = { lists: [{ id: 'a', name: 'Exam [prep] 100%% sure', c: 1 }], marks: [{ id: 'm2', n: 8, name: 'Free fall', c: 1, l: 'a' }, { id: 'm1', n: 1, name: 'Start | here', c: 2, l: 'a' }], ink: [['p2', 'pen', 0, '10 20 65 3 -4 60'], ['d0', 'hi', 1, '-5 5 700']], titles: { 8: '7', 1: 'Cover' } };
+const strip = ({ titles, ...d }) => d;
+
+test('path', () => { assert.equal(companionPath('a/B c.PDF'), 'a/B c.desk.md'); });
+test('strokes survive encoding to within 1/20 of a point, and repeated saves do not drift', () => {
+ const s = { a: 'p2', t: 'pen', c: 3, p: Array.from({ length: 300 }, (_, i) => i % 3 == 2 ? 1 + Math.sin(i) / 2 : Math.sin(i * 7.3) * 900) };
+ const once = decodeStroke(encodeStroke(s)); once.p.forEach((v, i) => assert.ok(Math.abs(v - s.p[i]) <= .0251));
+ let e = encodeStroke(once); for (let i = 0; i < 20; i++) e = encodeStroke(decodeStroke(e)); assert.deepEqual(e, encodeStroke(s));
+ const w = 595.28, there = decodeStroke(e), back = { ...there, p: there.p.map((v, i) => i % 3 ? v : v + w).map((v, i) => i % 3 ? v : v - w) }; assert.deepEqual(encodeStroke(back), e);
+});
+test('round trip, with awkward names', () => {
+ const t = updateCompanion('', data, 'x/Phys.pdf'); assert.deepEqual(parseCompanion(t), strip(data));
+ assert.match(t, /- \[\[x\/Phys\.pdf#page=1\|Start here\]\] \(cover\)\n- \[\[x\/Phys\.pdf#page=8\|Free fall\]\] \(page 7\)/);
+ assert.equal(updateCompanion(t, data, 'x/Phys.pdf'), t);
+});
+test('text outside the markers is kept', () => {
+ const t = updateCompanion('---\ntags: [x]\n---\nMine $& $1\n', data, 'P.pdf'), u = updateCompanion(t + '\nAfter\n', { ...data, ink: [] }, 'P.pdf');
+ assert.ok(u.startsWith('---\ntags: [x]\n---\nMine $& $1\n')); assert.ok(u.endsWith('\nAfter\n')); assert.deepEqual(parseCompanion(u).ink, []);
+});
+test('damaged data is refused, not treated as empty', () => {
+ const t = updateCompanion('', data, 'P.pdf');
+ assert.throws(() => parseCompanion(t.replace('"ink"', '"ikn"'))); assert.throws(() => parseCompanion(t.replace('%% pdf-desk:end %%', ''))); assert.throws(() => parseCompanion(t.replace('pdf-desk-data 1', 'pdf-desk-data 2')), /newer/);
+ assert.throws(() => parseCompanion(t.replace(/\}\n%%/, '\n%%'))); assert.equal(parseCompanion('My own note'), null);
+});

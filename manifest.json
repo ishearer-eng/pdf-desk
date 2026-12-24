@@ -1,0 +1,9 @@
+{
+  "id": "pdf-desk",
+  "name": "PDF Desk",
+  "version": "0.1.0",
+  "minAppVersion": "1.8.7",
+  "description": "Read PDFs as an open book on a large desk. Write on pages with a pen, keep scrap work beside them, and collect pages into booklets.",
+  "author": "PDF Desk",
+  "isDesktopOnly": false
+}
