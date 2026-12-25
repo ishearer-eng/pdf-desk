@@ -8,7 +8,7 @@ const VIEW = 'pdf-desk';
 interface Options { notes?: boolean; finger?: boolean; paper?: 'light' | 'dark' | null; greeted?: boolean; usual?: boolean /* leave PDFs to Obsidian's own viewer */ }
 
 export default class PdfDesk extends Plugin {
- options: Options = {};
+ options: Options = {}; chosen = new WeakSet<WorkspaceLeaf>(); // tabs where the reader asked for Obsidian's own viewer
 
  async onload() {
   this.options = Object.assign({}, await this.loadData());
@@ -24,8 +24,12 @@ export default class PdfDesk extends Plugin {
   this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
    if (!(file instanceof TFile) || file.extension.toLowerCase() != 'pdf') return;
    menu.addItem(i => i.setTitle('Open on the desk').setIcon('book-open').setSection('open').onClick(() => this.open(file)));
-   menu.addItem(i => i.setTitle('Open in Obsidian\'s PDF viewer').setIcon('file-text').setSection('open').onClick(() => this.app.workspace.getLeaf('tab').setViewState({ type: 'pdf', state: { file: file.path }, active: true })));
+   menu.addItem(i => i.setTitle('Open in Obsidian\'s PDF viewer').setIcon('file-text').setSection('open').onClick(() => { const leaf = this.app.workspace.getLeaf('tab'); this.chosen.add(leaf); void leaf.setViewState({ type: 'pdf', state: { file: file.path }, active: true }); }));
   }));
+  this.app.workspace.onLayoutReady(() => {
+   this.claim(); this.convert();
+   for (const e of ['layout-change', 'active-leaf-change', 'file-open']) this.registerEvent(this.app.workspace.on(e as 'layout-change', () => this.convert()));
+  });
   this.registerEvent(this.app.workspace.on('css-change', () => this.each(v => v.desk?.theme())));
   this.registerEvent(this.app.vault.on('modify', f => this.each(v => v.changed(f.path))));
   this.registerEvent(this.app.vault.on('create', f => this.each(v => v.changed(f.path))));
@@ -43,6 +47,15 @@ export default class PdfDesk extends Plugin {
   if (typeof reg?.unregisterExtensions != 'function' || typeof reg.registerExtensions != 'function') return;
   const now = reg.getTypeByExtension?.('pdf'); if (now == to || now && now != 'pdf' && now != VIEW) return; // another plugin has it
   try { reg.unregisterExtensions(['pdf']); reg.registerExtensions(['pdf'], to); } catch (e) { console.error(e); }
+ }
+
+ // Tabs can still arrive in Obsidian's viewer: ones left open from before, or reached with Back. Move them to the desk in place.
+ convert() {
+  if (this.options.usual) return;
+  for (const leaf of this.app.workspace.getLeavesOfType('pdf')) {
+   const file = leaf.getViewState().state?.file; if (!file || this.chosen.has(leaf) || (leaf as any).isDeferred) continue; // sleeping tabs are moved when they wake
+   void leaf.setViewState({ type: VIEW, state: { file }, popstate: true } as any); // popstate: replace this step in the tab's history, so Back keeps working
+  }
  }
 
  each(f: (v: DeskView) => void) { for (const l of this.app.workspace.getLeavesOfType(VIEW)) if (l.view instanceof DeskView) f(l.view); }
@@ -145,7 +158,7 @@ class DeskSettings extends PluginSettingTab {
  display() {
   this.containerEl.empty();
   new Setting(this.containerEl).setName('Open PDFs on the desk').setDesc('Use PDF Desk whenever you tap a PDF or a link to one. When this is off, PDFs open in Obsidian\'s own viewer.')
-   .addToggle(t => t.setValue(!this.plugin.options.usual).onChange(v => { this.plugin.saveOptions({ usual: !v }); this.plugin.claim(); }));
+   .addToggle(t => t.setValue(!this.plugin.options.usual).onChange(v => { this.plugin.saveOptions({ usual: !v }); this.plugin.claim(); this.plugin.convert(); }));
  }
 }
 
