@@ -194,7 +194,8 @@ function frame() {
  c.restore();
  if (flip) {
   for (const n of now) put(by('p' + n), 1 - t * 3); for (const n of nxt) put(by('p' + n), t * 3 - 2);
-  turn(c); put(by('d' + spread), 1 - t * 2.5); put(by('d' + to), t * 2.5 - 1.5);
+  turn(c); const gone_ = by('d' + spread), come = by('d' + to);
+  if (calm.matches) { put(gone_, 1 - t * 2.5); put(come, t * 2.5 - 1.5); } else { swirl(c, gone_, t / .58, flip.dir); swirl(c, come, (1 - t) / .58, -flip.dir); }
  } else if (shut()) { coverTo(c, true); put(by('p1').filter(onPage)); }
  else {
   pageTo(c, now[0], true); spine(c, -46);
@@ -206,6 +207,15 @@ function frame() {
 }
 
 /* ---------- the page turn ---------- */
+// Desk ink spirals into the binding as a page turns, and the next desk's ink spirals out. u: 0 = in place, 1 = all inside the book.
+function swirl(c, list, u, way) {
+ if (u >= 1 || !list.length) return; const [X, Y] = up ? [PW / 2, 0] : [0, PH / 2], far = s => Math.hypot((s.b[0] + s.b[2]) / 2 - X, (s.b[1] + s.b[3]) / 2 - Y);
+ let most = 1; for (const s of list) { if (!s.b) shape(s); most = Math.max(most, far(s)); }
+ for (const s of list) { // the nearest strokes go first and the rest trail after them
+  const v = clamp(Math.max(0, u) * 1.6 - .6 * far(s) / most, 0, 1), e = v * v * (3 - 2 * v), k = 1 - e; if (k < .01) continue;
+  c.save(); c.globalAlpha = Math.min(1, k * 5); c.translate(X, Y); c.rotate(way * e * 4.2); c.scale(k, k); c.translate(-X, -Y); paint(c, s); c.restore();
+ }
+}
 // The sheet folds along the line halfway between its corner and where that corner has been lifted to.
 function coverTo(c, live) { // page 1 on the right-hand side, with its ink and a crease along the spine
  pageTo(c, 1, false); if (!live) for (const s of by('p1').filter(onPage)) paint(c, s);
@@ -253,7 +263,8 @@ function turn(c) {
 function setT(t) { flip.t = t; if (flip.c1 && !flip.slide) mix(flip.c0, flip.c1, t * t * (3 - 2 * t)); draw(); }
 function finish(done) { const f = flip; if (!f) return; flip = null; if (done) { spread = f.to; if (f.c1) cam = { ...f.c1 }; after(); } else { cam = { ...f.c0 }; draw(); settle(); } if (f.old) f.old.width = 0; f.tex.forEach(k => k && (k.width = 0)); if (done && f.to >= 0 && f.shut) greet(); }
 function run(done) { // let go of the page: it falls one way or the other
- const f = flip, a = f.t, b = done ? 1 : 0, ms = calm.matches ? 1 : f.slide ? 120 + 220 * Math.abs(b - a) : 240 + (f.shut || f.to < 0 ? 700 : 480) * Math.abs(b - a), t0 = performance.now();
+ const f = flip, a = f.t, b = done ? 1 : 0, ms = calm.matches ? 1 : f.slide ? 120 + 220 * Math.abs(b - a) : 240 + ((f.shut || f.to < 0 ? 700 : 480) + (by('d' + spread).length || by('d' + f.to).length ? 420 : 0)) * Math.abs(b - a), // a little longer when there is ink to swirl
+   t0 = performance.now();
  f.auto = done; const step = n => { if (flip != f) return; const u = clamp((n - t0) / ms, 0, 1), e = a > .02 ? 1 - (1 - u) ** 2 : u * u * (3 - 2 * u); setT(a + (b - a) * e); if (u < 1) requestAnimationFrame(step); else finish(done); }; requestAnimationFrame(step);
 }
 async function go(to, page) {
