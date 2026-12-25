@@ -91,7 +91,7 @@ const shut = () => spread < 0; // spread -1 is the closed book
 // PDF page 1 is the cover. It opens to "page 0", its blank inside, facing PDF page 2. A one-page PDF has no cover.
 const covered = () => doc.n > 1, isLeft = n => n == 0 || n % 2 == 1;
 const pagesOf = s => s < 0 ? [-1, -1] : [s || !covered() ? s * 2 + 1 : 0, s * 2 + 2], spreads = () => Math.ceil(doc.n / 2);
-const num = n => book ? baseNum(book.map[n]) : covered() ? n - 1 : n; // the number shown to the reader; the cover is not counted
+const num = n => book ? baseNum(book.map[n]) : covered() && !up ? n - 1 : n; // the number shown to the reader. A book's cover is not counted; a title slide is, to match printed slide numbers
 const entry = (s, d) => { const [a, b] = pagesOf(s); return b > doc.n || d > 0 && a ? a : b; }; // where Focus lands on a new spread
 const first_ = (x, y) => up ? y < 0 : x < 0; // is this point on the first page's side of the binding?
 function anchor(x, y) {
@@ -437,7 +437,7 @@ function toggle(p, b) { pops(p); const s = $(p).hidden; $(p).hidden = !s; $(b).s
 $('tocb').onclick = () => toggle('toc', 'tocb'); $('more').onclick = () => toggle('menu', 'more');
 $('name').onclick = $('open').onclick = () => { pops(); host.pick(); };
 const current = () => (shut() ? !book && 1 : real(here())) || 1;
-$('link').onclick = () => { pops(); const n = baseNum(current()); host.copyLink(current(), n == 'Cover' ? 'cover' : 'page ' + n); };
+$('link').onclick = () => { pops(); const n = baseNum(current()); host.copyLink(current(), n == 'Cover' ? 'cover' : word().toLowerCase() + n); };
 $('notefile').onclick = () => { pops(); store(); host.openNotes(); };
 $('undo').onclick = () => history(undo, redo, true); $('redo').onclick = () => history(redo, undo, false);
 $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
@@ -455,13 +455,13 @@ function theme() { if (dark() === lastDark) return; lastDark = dark(); R.classLi
 let toastT = 0; function toast(m, ms = 3600) { $('toast').textContent = m; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, ms); }
 let hinting = false; function hint() { if (hinting) { hinting = false; $('toast').hidden = true; } }
 function layout() { const s = !(stripOn ?? (view != 'focus' && H > 560)); $('strip').hidden = s; $('pagesb').setAttribute('aria-pressed', !s); if (!s) mark(); }
-function buttons() { if (loading) return; $('exit').hidden = !book; $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; const [a, b] = pagesOf(spread), f = view == 'focus' && !shut(); base.style.cursor = shut() ? 'pointer' : ''; const at = f ? [here()] : [a, b].filter(n => n && n <= doc.n); $('pg').textContent = shut() ? 'Cover' : at[0] ? (book ? 'Page ' + at.map(num).join(' & ') : at.map(num).join('–') + ' of ' + num(doc.n)) : 'Inside cover'; for (const v of $('views').children) v.setAttribute('aria-pressed', !shut() && v.dataset.v == view); $('prev').disabled = spread == first() && !(f && side() && a); $('next').disabled = spread == spreads() - 1 && !(f && !side() && b <= doc.n); }
+function buttons() { if (loading) return; $('exit').hidden = !book; $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; const [a, b] = pagesOf(spread), f = view == 'focus' && !shut(); base.style.cursor = shut() ? 'pointer' : ''; const at = f ? [here()] : [a, b].filter(n => n && n <= doc.n); $('pg').textContent = shut() ? 'Cover' : at[0] ? (book ? word() + at.map(num).join(' & ') : at.map(num).join('–') + ' of ' + num(doc.n)) : 'Inside cover'; for (const v of $('views').children) v.setAttribute('aria-pressed', !shut() && v.dataset.v == view); $('prev').disabled = spread == first() && !(f && side() && a); $('next').disabled = spread == spreads() - 1 && !(f && !side() && b <= doc.n); }
 let seer = null;
 function strip() {
  if (loading) return;
  seer?.disconnect(); const el = $('strip'); el.textContent = ''; const h = up ? 42 : 54, w = h * PW / PH;
  seer = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { seer.unobserve(e.target); [...e.target.querySelectorAll('canvas')].forEach(k => +k.dataset.n && queue.push({ n: +k.dataset.n, s: 108 / PH, d: doc, k: dark(), thumb: q => { k.width = q.width; k.height = q.height; k.getContext('2d').drawImage(q, 0, 0); q.width = 0; } })); pump(); } }, { root: el, rootMargin: '300px' });
- for (let i = first(); i < spreads(); i++) { const b = document.createElement('button'), d = document.createElement('div'), n = i < 0 ? [1] : pagesOf(i).filter(n => n <= doc.n); b.dataset.i = i; const label = n.filter(Boolean).map(num); for (const q of n) { const k = document.createElement('canvas'); k.dataset.n = q; if (!q) k.style.background = sheet(); k.style.height = h + 'px'; k.width = k.height = 1; k.style.width = w + 'px'; d.append(k); } b.append(d, i < 0 ? 'Cover' : label.join(book ? ', ' : '–')); b.setAttribute('aria-label', i < 0 ? 'Close the book' : (label.length > 1 ? 'Pages ' : 'Page ') + label.join(' and ')); b.onclick = () => go(i); el.append(b); seer.observe(b); }
+ for (let i = first(); i < spreads(); i++) { const b = document.createElement('button'), d = document.createElement('div'), n = i < 0 ? [1] : pagesOf(i).filter(n => n <= doc.n); b.dataset.i = i; const label = n.filter(Boolean).map(num); for (const q of n) { const k = document.createElement('canvas'); k.dataset.n = q; if (!q) k.style.background = sheet(); k.style.height = h + 'px'; k.width = k.height = 1; k.style.width = w + 'px'; d.append(k); } b.append(d, i < 0 ? 'Cover' : label.join(book ? ', ' : '–')); b.setAttribute('aria-label', i < 0 ? 'Close the book' : word().trim() + (label.length > 1 ? 's ' : ' ') + label.join(' and ')); b.onclick = () => go(i); el.append(b); seer.observe(b); }
  badges(); mark();
 }
 function badges() { for (const b of $('strip').children) { const has = by('d' + b.dataset.i).length, e = b.querySelector('b'); if (has && !e) b.append(Object.assign(document.createElement('b'), { title: 'Has scrap work' })); if (!has && e) e.remove(); } }
@@ -471,7 +471,7 @@ function after() { mark(); buttons(); position(); draw(); settle(); }
 /* ---------- bookmarks and booklets ---------- */
 const MC = [['#e5484d', 'Red'], ['#f08c1a', 'Orange'], ['#e3b505', 'Yellow'], ['#2f9e5b', 'Green'], ['#2f7de1', 'Blue'], ['#8259e6', 'Purple'], ['#e0559c', 'Pink']];
 const root = () => book ? book.base : doc, uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-const baseNum = n => root().n > 1 ? (n == 1 ? 'Cover' : n - 1) : n;
+const baseNum = n => root().n > 1 ? (n == 1 ? 'Cover' : up ? n : n - 1) : n, word = () => up ? 'Slide ' : 'Page ';
 const real = n => book ? book.map[n] : n || undefined; // page of the PDF behind a page on screen
 const inList = id => marks.filter(m => m.l == id).sort((p, q) => p.n - q.n), listOf = id => lists.find(l => l.id == id);
 let tab = 'orig', form = null, editing = null, lastList = null;
@@ -493,7 +493,7 @@ function corner(cx, cy) { // which PDF page's top outer corner was tapped, if an
  if (up && x < 0) return; const n = one ? a : b, p = n <= doc.n && real(n); if (!p) return; const k = marks.filter(m => m.n == p).length, w = inset() + Math.max(48 / cam.z, 16 + k * 25);
  return y > -14 / cam.z && y < Math.max(48 / cam.z, 58) && Math.abs(x) > PW - w && Math.abs(x) < PW + 6 / cam.z ? p : undefined;
 }
-function titleFor(p) { let t = null; for (const [s, n] of root().outline || []) if (n == p) { t = s.trim(); break; } return t || (baseNum(p) == 'Cover' ? 'Cover' : 'Page ' + baseNum(p)); }
+function titleFor(p) { let t = null; for (const [s, n] of root().outline || []) if (n == p) { t = s.trim(); break; } return t || (baseNum(p) == 'Cover' ? 'Cover' : word() + baseNum(p)); }
 function newList(name, c, auto) { const l = { id: uid(), name: name.trim() || 'Booklet ' + (lists.length + 1), c, auto }; lists.push(l); return l; }
 function addMark(p, l) { const m = { id: uid(), n: p, name: titleFor(p), c: l.c, l: l.id }; marks.push(m); return m; }
 function mark1(p, cx) { // a tap places the ribbon at once; the panel then edits it in place
@@ -552,7 +552,7 @@ function contents() {
    !form.fresh && el('button', { id: 'ldel', onclick: () => { if (!form.sure) { form.sure = true; return contents(); } drop(l); } }, form.sure ? 'Delete it and its bookmarks?' : 'Delete'), el('button', { onclick: () => { form = null; contents(); } }, 'Cancel'), el('button', { className: 'go', id: 'lok', onclick: done }, form.fresh ? 'Create' : 'Save')));
   return;
  }
- if (tab == 'orig') { const d = root(), list = d.outline?.length ? d.outline : Array.from({ length: d.n }, (_, i) => [baseNum(i + 1) == 'Cover' ? 'Cover' : 'Page ' + baseNum(i + 1), i + 1]); for (const [t, n] of list) body.append(line(t, d.outline?.length ? baseNum(n) : '', null, () => { pops(); visit(n); })); return; }
+ if (tab == 'orig') { const d = root(), list = d.outline?.length ? d.outline : Array.from({ length: d.n }, (_, i) => [baseNum(i + 1) == 'Cover' ? 'Cover' : word() + baseNum(i + 1), i + 1]); for (const [t, n] of list) body.append(line(t, d.outline?.length ? baseNum(n) : '', null, () => { pops(); visit(n); })); return; }
  const own = inList(l.id), open = book?.id == l.id;
  body.append(el('div', { className: 'rowf' }, el('button', { className: 'go', id: 'read', disabled: !own.length, onclick: () => { pops(); open ? leave() : read(l.id); } }, open ? 'Back to full PDF' : 'Read as booklet'), el('button', { id: 'ledit', onclick: () => { form = { name: l.name, c: l.c }; contents(); } }, 'Edit')));
  if (!own.length) body.append(el('p', {}, 'No pages here yet. Tap the ribbon outline in the top corner of a page to add it.'));
@@ -596,6 +596,7 @@ $('exit').onclick = () => { pops(); leave(); };
 function load(d, data, at) {
  if (flip) finish(false); stop(); loading = false; book = null; doc = d; PW = d.w; PH = d.h; up = PW > PH; NW = up ? 280 : 190; R.classList.toggle('is-up', up);
  lists = data?.lists || []; marks = (data?.marks || []).filter(m => m.n <= d.n); tab = 'orig'; form = null; lastList = null;
+ if (up) for (const m of marks) if (m.name == 'Page ' + (m.n - 1)) m.name = 'Slide ' + m.n; // names suggested before slides were numbered from the title
  show(d, incoming(data), at ?? -1); if (shut()) { hinting = true; toast(up ? 'Tap the slide to open. Swipe up for the next ones.' : 'Tap the cover to open the book.', 9000); } else $('toast').hidden = true;
 }
 // Ink as saved. Version 0.1 laid slides out side by side, so its ink on them is moved to where the slides are now.

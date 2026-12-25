@@ -1,11 +1,11 @@
-import { App, FileView, FuzzySuggestModal, FuzzyMatch, Notice, Plugin, TFile, WorkspaceLeaf, loadPdfJs, normalizePath } from 'obsidian';
+import { App, FileView, FuzzySuggestModal, FuzzyMatch, Notice, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, loadPdfJs, normalizePath } from 'obsidian';
 // @ts-ignore plain JavaScript modules
 import { mountDesk } from './desk.js';
 // @ts-ignore
 import { companionPath, parseCompanion, updateCompanion } from './companion.js';
 
 const VIEW = 'pdf-desk';
-interface Options { notes?: boolean; finger?: boolean; paper?: 'light' | 'dark' | null; greeted?: boolean }
+interface Options { notes?: boolean; finger?: boolean; paper?: 'light' | 'dark' | null; greeted?: boolean; usual?: boolean /* leave PDFs to Obsidian's own viewer */ }
 
 export default class PdfDesk extends Plugin {
  options: Options = {};
@@ -13,6 +13,7 @@ export default class PdfDesk extends Plugin {
  async onload() {
   this.options = Object.assign({}, await this.loadData());
   this.registerView(VIEW, leaf => new DeskView(leaf, this));
+  this.claim(); this.register(() => this.claim(false)); this.addSettingTab(new DeskSettings(this.app, this));
   this.addRibbonIcon('book-open', 'Open a PDF on the desk', () => this.pick());
   this.addCommand({ id: 'open', name: 'Open a PDF', callback: () => this.pick() });
   this.addCommand({ id: 'import', name: 'Import a PDF from this device', callback: () => this.importPdf() });
@@ -21,7 +22,9 @@ export default class PdfDesk extends Plugin {
    if (!checking) this.open(f); return true;
   } });
   this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
-   if (file instanceof TFile && file.extension.toLowerCase() == 'pdf') menu.addItem(i => i.setTitle('Open on the desk').setIcon('book-open').setSection('open').onClick(() => this.open(file)));
+   if (!(file instanceof TFile) || file.extension.toLowerCase() != 'pdf') return;
+   menu.addItem(i => i.setTitle('Open on the desk').setIcon('book-open').setSection('open').onClick(() => this.open(file)));
+   menu.addItem(i => i.setTitle('Open in Obsidian\'s PDF viewer').setIcon('file-text').setSection('open').onClick(() => this.app.workspace.getLeaf('tab').setViewState({ type: 'pdf', state: { file: file.path }, active: true })));
   }));
   this.registerEvent(this.app.workspace.on('css-change', () => this.each(v => v.desk?.theme())));
   this.registerEvent(this.app.vault.on('modify', f => this.each(v => v.changed(f.path))));
@@ -31,6 +34,15 @@ export default class PdfDesk extends Plugin {
    const f = p.file && this.app.vault.getAbstractFileByPath(normalizePath(p.file));
    if (f instanceof TFile) this.open(f, Number(p.page) || undefined); else new Notice('That PDF is not in this vault.');
   });
+ }
+
+ // Which view opens a PDF tapped in the file list or reached by a link. Obsidian has no public call for replacing
+ // its own viewer, so check that the parts we rely on are there, and always hand PDFs back when the plugin stops.
+ claim(on = !this.options.usual) {
+  const reg = (this.app as any).viewRegistry, to = on ? VIEW : 'pdf';
+  if (typeof reg?.unregisterExtensions != 'function' || typeof reg.registerExtensions != 'function') return;
+  const now = reg.getTypeByExtension?.('pdf'); if (now == to || now && now != 'pdf' && now != VIEW) return; // another plugin has it
+  try { reg.unregisterExtensions(['pdf']); reg.registerExtensions(['pdf'], to); } catch (e) { console.error(e); }
  }
 
  each(f: (v: DeskView) => void) { for (const l of this.app.workspace.getLeavesOfType(VIEW)) if (l.view instanceof DeskView) f(l.view); }
@@ -69,7 +81,7 @@ export default class PdfDesk extends Plugin {
 }
 
 class DeskView extends FileView {
- desk: any = null; private written: string | null = null; private queue: Promise<void> = Promise.resolve(); private page?: number; private turn = 0; private pdf = ''; private locked = false;
+ desk: any = null; private written: string | null = null; private queue: Promise<void> = Promise.resolve(); private page?: number; private ready = false; private turn = 0; private pdf = ''; private locked = false;
  constructor(leaf: WorkspaceLeaf, private plugin: PdfDesk) { super(leaf); this.navigation = true; }
  getViewType() { return VIEW; }
  getIcon() { return 'book-open'; }
@@ -79,12 +91,12 @@ class DeskView extends FileView {
  setEphemeralState(state: any) {
   super.setEphemeralState(state); const n = state?.page ?? Number(/page=(\d+)/.exec(state?.subpath ?? '')?.[1]); if (n) this.goto(n);
  }
- goto(n: number) { this.page = n; this.desk?.goto(n); }
+ goto(n: number) { if (this.ready) this.desk?.goto(n); else this.page = n; }
 
  private notes() { const f = this.app.vault.getAbstractFileByPath(companionPath(this.file!.path)); return f instanceof TFile ? f : null; }
 
  async onLoadFile(file: TFile) {
-  const me = ++this.turn, { app, plugin } = this; this.contentEl.empty(); this.written = null; this.locked = false;
+  const me = ++this.turn, { app, plugin } = this; this.contentEl.empty(); this.written = null; this.locked = false; this.ready = false;
   const pane = this.contentEl.createDiv(), desk = this.desk = mountDesk(pane, {
    isDark: () => document.body.classList.contains('theme-dark'),
    options: () => plugin.options, saveOptions: (o: Options) => plugin.saveOptions(o),
@@ -103,13 +115,13 @@ class DeskView extends FileView {
    const [lib, bytes] = await Promise.all([loadPdfJs(), app.vault.readBinary(file)]);
    const pdf = await lib.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false }).promise;
    if (me != this.turn) return void pdf.destroy();
-   const at = app.loadLocalStorage('pdf-desk:' + file.path); await desk.open(pdf, file.basename, data, at?.spread ?? -1, this.page); this.page = undefined;
+   const at = app.loadLocalStorage('pdf-desk:' + file.path); await desk.open(pdf, file.basename, data, at?.spread ?? -1, this.page); this.page = undefined; if (me == this.turn) this.ready = true;
   } catch (e) {
    console.error(e); if (me == this.turn) desk.fail((e as Error).name == 'PasswordException' ? 'This PDF needs a password, which PDF Desk cannot ask for yet.' : 'This file could not be opened as a PDF.');
   }
  }
 
- async onUnloadFile(file: TFile) { this.turn++; this.desk?.destroy(); this.desk = null; await this.queue; await super.onUnloadFile(file); }
+ async onUnloadFile(file: TFile) { this.turn++; this.ready = false; this.desk?.destroy(); this.desk = null; await this.queue; await super.onUnloadFile(file); }
 
  private async write(file: TFile, data: any) {
   if (this.locked) return;
@@ -125,6 +137,15 @@ class DeskView extends FileView {
   if (!this.file || !this.desk || path != companionPath(this.file.path)) return; const f = this.notes(); if (!f) return;
   await this.queue; const text = await this.app.vault.read(f); if (text == this.written || !this.desk) return;
   try { const before = this.written && parseCompanion(this.written), data = parseCompanion(text); this.written = text; this.locked = false; if (data && JSON.stringify(data) != JSON.stringify(before)) this.desk.adopt(data); } catch (e) { console.error(e); }
+ }
+}
+
+class DeskSettings extends PluginSettingTab {
+ constructor(app: App, private plugin: PdfDesk) { super(app, plugin); }
+ display() {
+  this.containerEl.empty();
+  new Setting(this.containerEl).setName('Open PDFs on the desk').setDesc('Use PDF Desk whenever you tap a PDF or a link to one. When this is off, PDFs open in Obsidian\'s own viewer.')
+   .addToggle(t => t.setValue(!this.plugin.options.usual).onChange(v => { this.plugin.saveOptions({ usual: !v }); this.plugin.claim(); }));
  }
 }
 
