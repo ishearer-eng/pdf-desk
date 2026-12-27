@@ -2,10 +2,10 @@ import { App, FileView, FuzzySuggestModal, FuzzyMatch, Notice, Plugin, PluginSet
 // @ts-ignore plain JavaScript modules
 import { mountDesk } from './desk.js';
 // @ts-ignore
-import { companionPath, parseCompanion, updateCompanion } from './companion.js';
+import { SHARED, companionPath, parseCompanion, updateCompanion, updateShared } from './companion.js';
 
 const VIEW = 'pdf-desk';
-interface Options { notes?: boolean; finger?: boolean; paper?: 'light' | 'dark' | null; greeted?: boolean; usual?: boolean /* leave PDFs to Obsidian's own viewer */ }
+interface Options { notes?: boolean; finger?: boolean; paper?: 'light' | 'dark' | null; greeted?: boolean; sheetTab?: string; sheetSize?: number; usual?: boolean /* leave PDFs to Obsidian's own viewer */ }
 
 export default class PdfDesk extends Plugin {
  options: Options = {}; chosen = new WeakSet<WorkspaceLeaf>(); // tabs where the reader asked for Obsidian's own viewer
@@ -94,7 +94,7 @@ export default class PdfDesk extends Plugin {
 }
 
 class DeskView extends FileView {
- desk: any = null; private written: string | null = null; private queue: Promise<void> = Promise.resolve(); private page?: number; private ready = false; private turn = 0; private pdf = ''; private locked = false;
+ desk: any = null; private written: string | null = null; private sharedText: string | null = null; private sharedLocked = false; private queue: Promise<void> = Promise.resolve(); private page?: number; private ready = false; private turn = 0; private pdf = ''; private locked = false;
  constructor(leaf: WorkspaceLeaf, private plugin: PdfDesk) { super(leaf); this.navigation = true; }
  getViewType() { return VIEW; }
  getIcon() { return 'book-open'; }
@@ -114,6 +114,7 @@ class DeskView extends FileView {
    isDark: () => document.body.classList.contains('theme-dark'),
    options: () => plugin.options, saveOptions: (o: Options) => plugin.saveOptions(o),
    save: (data: any) => { this.queue = this.queue.then(() => this.write(file, data)); },
+   saveShared: (ink: any[]) => { this.queue = this.queue.then(() => this.writeShared(ink)); },
    savePosition: (spread: number) => app.saveLocalStorage('pdf-desk:' + file.path, { spread }) /* Obsidian drops a bare 0 */,
    pick: () => plugin.pick(),
    copyLink: async (page: number, label: string) => {
@@ -125,10 +126,12 @@ class DeskView extends FileView {
   try {
    const notes = this.notes(); let data = null;
    if (notes) try { this.written = await app.vault.read(notes); data = parseCompanion(this.written); } catch (e) { console.error(e); this.locked = true; new Notice(`${notes.name} could not be read, so nothing you write now will be saved. ${(e as Error).message}.`, 0); }
+   const sheet = this.sheet(); let shared: any[] = []; this.sharedText = null; this.sharedLocked = false;
+   if (sheet) try { this.sharedText = await app.vault.read(sheet); shared = parseCompanion(this.sharedText)?.ink ?? []; } catch (e) { console.error(e); this.sharedLocked = true; new Notice(`${SHARED} could not be read, so changes to the shared data sheet will not be saved. ${(e as Error).message}.`, 0); }
    const [lib, bytes] = await Promise.all([loadPdfJs(), app.vault.readBinary(file)]);
    const pdf = await lib.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false }).promise;
    if (me != this.turn) return void pdf.destroy();
-   const at = app.loadLocalStorage('pdf-desk:' + file.path); await desk.open(pdf, file.basename, data, at?.spread ?? -1, this.page); this.page = undefined; if (me == this.turn) this.ready = true;
+   const at = app.loadLocalStorage('pdf-desk:' + file.path); await desk.open(pdf, file.basename, data, at?.spread ?? -1, this.page, shared); this.page = undefined; if (me == this.turn) this.ready = true;
   } catch (e) {
    console.error(e); if (me == this.turn) desk.fail((e as Error).name == 'PasswordException' ? 'This PDF needs a password, which PDF Desk cannot ask for yet.' : 'This file could not be opened as a PDF.');
   }
@@ -145,8 +148,22 @@ class DeskView extends FileView {
   } catch (e) { console.error(e); new Notice(`Your latest changes to ${file.name} were not saved. ${(e as Error).message}.`, 10000); }
  }
 
+ private sheet() { const f = this.app.vault.getAbstractFileByPath(SHARED); return f instanceof TFile ? f : null; }
+ private async writeShared(ink: any[]) {
+  if (this.sharedLocked) return; const f = this.sheet();
+  try {
+   if (f) await this.app.vault.process(f, text => { parseCompanion(text); return (this.sharedText = updateShared(text, ink)); });
+   else if (ink.length) { this.sharedText = updateShared('', ink); await this.app.vault.create(SHARED, this.sharedText!); }
+  } catch (e) { console.error(e); new Notice(`The shared data sheet was not saved. ${(e as Error).message}.`, 10000); }
+ }
+
  // Someone else changed the notes file: another device through sync, another pane, or you.
  async changed(path: string) {
+  if (path == SHARED && this.desk) {
+   await this.queue; const f = this.sheet(); if (!f) return; const text = await this.app.vault.read(f); if (text == this.sharedText || !this.desk) return;
+   try { const ink = parseCompanion(text)?.ink ?? []; this.sharedText = text; this.sharedLocked = false; this.desk.adoptShared(ink); } catch (e) { console.error(e); }
+   return;
+  }
   if (!this.file || !this.desk || path != companionPath(this.file.path)) return; const f = this.notes(); if (!f) return;
   await this.queue; const text = await this.app.vault.read(f); if (text == this.written || !this.desk) return;
   try { const before = this.written && parseCompanion(this.written), data = parseCompanion(text); this.written = text; this.locked = false; if (data && JSON.stringify(data) != JSON.stringify(before)) this.desk.adopt(data); } catch (e) { console.error(e); }

@@ -41,3 +41,7 @@ export function updateCompanion(text, data, pdfPath) {
  if (text) return text.replace(/\s*$/, '\n\n') + block + '\n';
  return `Notes for [[${pdfPath}]].\n\n${block}\n`;
 }
+
+// The data sheet every PDF shares is kept in one note of its own, in the same format.
+export const SHARED = 'PDF Desk data sheet.md';
+export const updateShared = (text, ink) => updateCompanion(text || 'The data sheet shared by every PDF in PDF Desk. Open any PDF and pull up the data sheet to see it.', { lists: [], marks: [], ink }, '');

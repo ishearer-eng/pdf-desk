@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { companionPath, decodeStroke, encodeStroke, parseCompanion, updateCompanion } from '../src/companion.js';
+import { companionPath, decodeStroke, encodeStroke, parseCompanion, updateCompanion, updateShared } from '../src/companion.js';
 
 const data = { lists: [{ id: 'a', name: 'Exam [prep] 100%% sure', c: 1 }], marks: [{ id: 'm2', n: 8, name: 'Free fall', c: 1, l: 'a' }, { id: 'm1', n: 1, name: 'Start | here', c: 2, l: 'a' }], ink: [['p2', 'pen', 0, '10 20 65 3 -4 60'], ['d0', 'hi', 1, '-5 5 700']], titles: { 8: '7', 1: 'Cover' } };
 const strip = ({ titles, ...d }) => d;
@@ -28,4 +28,7 @@ test('damaged data is refused, not treated as empty', () => {
 });
 test('stacked slides are marked, so older versions leave the file alone', () => {
  const t = updateCompanion('', { ...data, up: true }, 'P.pdf'); assert.match(t, /pdf-desk-data 2/); assert.equal(parseCompanion(t).up, true); assert.equal(parseCompanion(updateCompanion('', data, 'P.pdf')).up, undefined);
+});
+test('the shared data sheet round trips and keeps text around it', () => {
+ const ink = [['shared', 'pen', 0, '10 20 65 3 -4 60']], t = updateShared('', ink); assert.deepEqual(parseCompanion(t).ink, ink); assert.ok(updateShared('Mine\n' + t, []).startsWith('Mine\n'));
 });

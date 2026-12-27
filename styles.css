@@ -113,3 +113,10 @@ body:not(.is-mobile) .pdf-desk.pdf-desk #pd-bot{bottom:32px}
 .pdf-desk.pdf-desk .tools button{min-width:40px;padding:0}
 .pdf-desk.pdf-desk .tools .sw,.pdf-desk.pdf-desk .tools .sz{min-width:30px}
 }
+/* data sheet: the paper is drawn on the canvas, this is only its top edge */
+.pdf-desk.pdf-desk #pd-sheet{position:absolute;pointer-events:none}
+.pdf-desk.pdf-desk #pd-grab{height:48px;display:flex;align-items:center;gap:4px;padding:0 6px;pointer-events:auto;touch-action:none;cursor:grab;border-bottom:1px solid var(--line);position:relative}
+.pdf-desk.pdf-desk #pd-grab span{flex:1}
+.pdf-desk.pdf-desk #pd-grab>i{position:absolute;left:50%;top:6px;width:44px;height:5px;margin-left:-22px;border-radius:3px;background:var(--dim);opacity:.6}
+.pdf-desk.pdf-desk #pd-grab button{height:36px}
+.pdf-desk.pdf-desk #pd-sheetb{touch-action:none}
