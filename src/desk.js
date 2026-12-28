@@ -1,7 +1,7 @@
 // The reading and writing surface. It knows nothing about Obsidian: everything outside the pane goes through `host`.
 import { encodeStroke, decodeStroke } from './companion.js';
 
-const TEMPLATE = `<canvas id="pd-base" class="lay" aria-label="Desk with an open two-page document"></canvas><canvas id="pd-live" class="lay"></canvas>
+const TEMPLATE = `<canvas id="pd-base" class="lay"></canvas><canvas id="pd-live" class="lay"></canvas>
 <div id="pd-top" class="bar">
  <div class="grp" style="padding:0"><button id="pd-name" aria-label="Open another PDF"><svg viewBox="0 0 24 24"><path d="M3 7V5h7l2 3h9v11H3z"/></svg><span></span></button><button id="pd-exit" hidden>Back to full PDF</button></div>
  <div class="grp tools" id="pd-tools"></div>
@@ -18,6 +18,7 @@ const TEMPLATE = `<canvas id="pd-base" class="lay" aria-label="Desk with an open
 <div id="pd-menu" class="pop" hidden><button id="pd-open">Open another PDF</button><button id="pd-link">Copy link to this page</button><button id="pd-notefile">Open the notes file</button><button id="pd-notes">Notes columns</button><button id="pd-dark">Dark paper</button><button id="pd-finger">Draw with a finger</button><button id="pd-clear">Clear this desk</button></div>
 <div id="pd-mk" class="pop" role="dialog" aria-label="Bookmark" hidden></div>
 <div id="pd-selb" class="pop" hidden><button id="pd-pin">Pin</button><button id="pd-keep">Save to data sheet</button><button id="pd-del">Delete</button></div>
+<div id="pd-clipb" class="pop" hidden><button id="pd-cdesk">Put on desk</button><button id="pd-csheet">Add to data sheet</button></div>
 <div id="pd-toast" role="status" hidden></div>`;
 
 /**
@@ -59,7 +60,8 @@ const colour = s => (s.t == 'hi' ? HI : INK)[s.c][dark() ? 1 : 0];
 /* ---------- ink ---------- */
 // A stroke: a = anchor ("p3" page and its notes, "d1" desk of a spread, "pin"), p = flat [x,y,radius...]
 const by = a => idx.get(a) || [];
-function reindex() { idx = new Map(); for (const s of ink) { if (!idx.has(s.a)) idx.set(s.a, []); idx.get(s.a).push(s); } }
+function reindex() { idx = new Map(); for (const s of [...ink.filter(s => s.src), ...ink.filter(s => !s.src)]) { // clips lie under the writing
+  if (!idx.has(s.a)) idx.set(s.a, []); idx.get(s.a).push(s); } }
 function shape(s) {
  const p = s.p, path = new Path2D(); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
  for (let i = 0; i < p.length; i += 3) { x0 = Math.min(x0, p[i] - p[i + 2]); x1 = Math.max(x1, p[i] + p[i + 2]); y0 = Math.min(y0, p[i + 1] - p[i + 2]); y1 = Math.max(y1, p[i + 1] + p[i + 2]); }
@@ -83,7 +85,22 @@ function shape(s) {
  }
  s.path = path; return s;
 }
+// A clip is a piece of a page: t "clip", p = its two corners, src = where the picture comes from.
+// "p3 10 20 200 80" is that rectangle of PDF page 3, drawn afresh at whatever size is needed. "data:..." is a stored picture,
+// used on the shared sheet, which has to work without the PDF.
+const clips = new Map(); let crop = null; // crop: the box just drawn with the clip tool
+const part = src => { const [n, x, y, w, h] = src.slice(1).split(' ').map(Number); return { n, x, y, w, h }; };
+const picture = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const k = document.createElement('canvas'); k.width = i.naturalWidth; k.height = i.naturalHeight; k.getContext('2d').drawImage(i, 0, 0); ok(k); }; i.onerror = () => no(Error('clip')); i.src = src; });
+function paintClip(c, s) {
+ const [x, y, , X, Y] = s.p, m = c.getTransform(), had = clips.get(s.src), data = s.src.startsWith('data:'), q = data ? null : part(s.src), need = Math.hypot(m.a, m.b) * (X - x) / (q ? q.w : 1), top = q ? Math.min(6, 2200 / Math.max(q.w, q.h)) : 1, scale = q ? Math.min(top, need > 2.2 ? top : 2) : 1;
+ if (!had || !had.wait && had.s < scale) { const h = had || { s: 0 }; h.wait = true; clips.set(s.src, h); const base = root();
+  queue.push({ d: doc, k: dark(), fn: () => data ? picture(s.src) : base.render(q.n, scale, q), thumb: k => { const o = h.k; h.k = k; h.s = scale; h.wait = false; if (o) o.width = 0; draw(); } }); setTimeout(pump); }
+ c.fillStyle = sheet(); c.fillRect(x, y, X - x, Y - y); if (had?.k?.width) c.drawImage(had.k, x, y, X - x, Y - y);
+ c.strokeStyle = dark() ? '#55555c' : '#c3c3c0'; c.lineWidth = Math.min(1, 1 / Math.hypot(m.a, m.b) * D); c.strokeRect(x, y, X - x, Y - y);
+}
+const forget = () => { for (const h of clips.values()) if (h.k) h.k.width = 0; clips.clear(); };
 function paint(c, s) {
+ if (s.src) return paintClip(c, s);
  if (!s.path) shape(s);
  if (s.t == 'hi') { const a = c.globalAlpha; c.globalAlpha = a * .38; c.strokeStyle = colour(s); c.lineWidth = s.p[2] * 2; c.lineCap = c.lineJoin = 'round'; c.stroke(s.path); c.globalAlpha = a; }
  else { c.fillStyle = colour(s); c.fill(s.path); }
@@ -137,7 +154,7 @@ async function pump() {
  if (busy || cur) return; const j = queue.shift(); if (!j) return; busy = true;
  try {
   if (j.d == doc && j.k == dark() && (j.thumb || Math.abs(Math.floor((j.n - 1) / 2) - spread) < 2 || j.keep)) {
-   let k = await j.d.render(j.n, j.s); if (j.k) k = toDark(k);
+   let k = await (j.fn ? j.fn() : j.d.render(j.n, j.s)); if (j.k) k = toDark(k);
    if (j.d == doc && j.k == dark()) { if (j.thumb) j.thumb(k); else { const o = cache.get(j.n); cache.set(j.n, { k, s: j.s }); if (o) o.k.width = 0; draw(); } }
   }
  } catch (e) { console.error(e); } finally { busy = false; j.r?.(); setTimeout(pump); }
@@ -207,9 +224,14 @@ function scene() {
  }
  put(by('pin'), late);
  if (sel && !sel.sheet) box_(c);
+ if (crop) box_(c, crop);
 }
-function box_(c) {
- { const b = sel.b, dk = dark(); c.strokeStyle = dk ? '#a48bff' : '#6a45d8'; c.lineWidth = 1.5 / cam.z; c.setLineDash([6 / cam.z, 5 / cam.z]); c.strokeRect(b[0] + sel.dx, b[1] + sel.dy, b[2] - b[0], b[3] - b[1]); c.setLineDash([]); }
+function box_(c, s = sel) {
+ if (s == crop && (s.dx || s.dy)) { // the piece being carried off the page
+  const h = cache.get(s.n), [x, y, X, Y] = s.b, f = h ? h.k.width / PW : 0; c.save(); c.translate(s.dx, s.dy); c.shadowColor = 'rgba(0,0,0,.35)'; c.shadowBlur = 14 * D; c.fillStyle = sheet(); c.fillRect(x, y, X - x, Y - y); c.shadowColor = 'transparent';
+  if (f) c.drawImage(h.k, s.r[0] * f, s.r[1] * f, s.r[2] * f, s.r[3] * f, x, y, X - x, Y - y); for (const q of s.own) paint(c, q); c.restore();
+ }
+ { const b = s.b, dk = dark(); c.strokeStyle = dk ? '#a48bff' : '#6a45d8'; c.lineWidth = 1.5 / cam.z; c.setLineDash([6 / cam.z, 5 / cam.z]); c.strokeRect(b[0] + s.dx, b[1] + s.dy, b[2] - b[0], b[3] - b[1]); c.setLineDash([]); }
 }
 
 /* ---------- data sheets ---------- */
@@ -281,7 +303,7 @@ function bake(n) {
 }
 function begin(to, low) {
  const dir = to > spread ? 1 : -1, side2 = s => s < 0 ? [null, 'cover'] : pagesOf(s), a = side2(spread), b = side2(to), k = dir > 0 ? [a[0], a[1], b[0], b[1]] : [a[1], a[0], b[1], b[0]];
- sel = null; showSel(); const slide = view == 'focus' && !shut(); let old = null;
+ sel = crop = null; showSel(); const slide = view == 'focus' && !shut(); let old = null;
  if (slide) { scene(); old = document.createElement('canvas'); old.width = base.width; old.height = base.height; old.getContext('2d').drawImage(base, 0, 0); }
  flip = { slide, old, to, dir, shut: shut(), low: low !== false, t: 0, tex: slide ? [] : k.map(bake), c0: { ...cam }, c1: to < 0 ? coverCam() : shut() ? (view == 'focus' ? focusCam(entry(to, 1)) : view == 'desk' ? deskCam(to) : spreadCam()) : null };
 }
@@ -382,7 +404,7 @@ function rub(e) { // walk from the last position so a fast swipe cannot jump ove
 }
 function rubAt(x, y) {
  const r = 9 / cam.z; let hit = false;
- for (const s of visible()) { if (!s.b) shape(s); const b = s.b, p = s.p; if (x < b[0] - r || x > b[2] + r || y < b[1] - r || y > b[3] + r) continue; for (let i = 0; i < p.length; i += 3) { const j = Math.max(0, i - 3); if (segd(x, y, p[j], p[j + 1], p[i], p[i + 1]) < r + p[i + 2]) { cur.del.push(s); hit = true; break; } } }
+ for (const s of visible()) { if (s.src) continue; if (!s.b) shape(s); const b = s.b, p = s.p; if (x < b[0] - r || x > b[2] + r || y < b[1] - r || y > b[3] + r) continue; for (let i = 0; i < p.length; i += 3) { const j = Math.max(0, i - 3); if (segd(x, y, p[j], p[j + 1], p[i], p[i + 1]) < r + p[i + 2]) { cur.del.push(s); hit = true; break; } } }
  if (hit) { const k = new Set(cur.del); ink = ink.filter(s => !k.has(s)); reindex(); draw(); }
 }
 function lasso() { wipe(); world(L); L.strokeStyle = dark() ? '#a48bff' : '#6a45d8'; L.lineWidth = 1.6 / cam.z; L.setLineDash([6 / cam.z, 5 / cam.z]); L.beginPath(); for (let i = 0; i < cur.p.length; i += 2) L.lineTo(cur.p[i], cur.p[i + 1]); L.stroke(); L.setLineDash([]); dirty = [0, 0, live.width, live.height]; }
@@ -392,8 +414,12 @@ function start(e) {
  const [x, y] = toW(X_(e), Y_(e));
  if (sel && !!sel.sheet != inS) { sel = null; showSel(); draw(); }
  if (sel) { const b = sel.b; if (tool == 'lasso' && x > b[0] && x < b[2] && y > b[1] && y < b[3]) { cur = { id: e.pointerId, k: 'move', x, y }; $('selb').hidden = true; cur.sheet = inS; return; } sel = null; showSel(); draw(); }
- if (tool == 'erase') { cur = { id: e.pointerId, k: 'erase', del: [] }; rub(e); }
- else if (tool == 'lasso') cur = { id: e.pointerId, k: 'lasso', p: [x, y] };
+ if (tool == 'clip' && !inS) {
+  if (crop && x > crop.b[0] && x < crop.b[2] && y > crop.b[1] && y < crop.b[3]) { cur = { id: e.pointerId, k: 'carry', x, y }; $('clipb').hidden = true; }
+  else { crop = null; showCrop(); draw(); cur = { id: e.pointerId, k: 'crop', p: [x, y, x, y] }; }
+ }
+ else if (tool == 'erase') { cur = { id: e.pointerId, k: 'erase', del: [] }; rub(e); }
+ else if (tool == 'lasso' || tool == 'clip') cur = { id: e.pointerId, k: 'lasso', p: [x, y] };
  else { cur = { id: e.pointerId, k: 'ink', a: anchor(x, y), t: tool, c: col, p: [] }; add(e); showLive(e); }
  cur.cx = X_(e); cur.cy = Y_(e); cur.sheet = inS; clearTimeout(quiet); R.classList.add('writing');
 }
@@ -402,6 +428,8 @@ function move(e) {
  const list = e.getCoalescedEvents?.() || [], ev = list.length ? list : [e];
  if (cur.k == 'ink') { ev.forEach(add); showLive(e); }
  else if (cur.k == 'erase') ev.forEach(rub);
+ else if (cur.k == 'crop') { const [x, y] = toW(X_(e), Y_(e)); cur.p[2] = x; cur.p[3] = y; wipe(); world(L); const p = cur.p; L.fillStyle = dark() ? 'rgba(164,139,255,.2)' : 'rgba(106,69,216,.12)'; L.strokeStyle = dark() ? '#a48bff' : '#6a45d8'; L.lineWidth = 1.6 / cam.z; L.beginPath(); L.rect(p[0], p[1], p[2] - p[0], p[3] - p[1]); L.fill(); L.stroke(); dirty = [0, 0, live.width, live.height]; }
+ else if (cur.k == 'carry') { const [x, y] = toW(X_(e), Y_(e)); crop.dx = x - cur.x; crop.dy = y - cur.y; cur.ex = X_(e); cur.ey = Y_(e); draw(); }
  else if (cur.k == 'move') { const [x, y] = toW(X_(e), Y_(e)); sel.dx = x - cur.x; sel.dy = y - cur.y; draw(); }
  else { for (const q of ev) cur.p.push(...toW(X_(q), Y_(q))); lasso(); }
 }
@@ -411,12 +439,41 @@ function end(cancel) {
  if (!inS && shut() && !c.far && !cancel && c.k != 'move' && !c.del?.length) { wipe(); R.classList.remove('writing'); pump(); go(0); return; }
  if (c.k == 'ink') { if (!cancel) { const s = shape({ a: c.a, t: c.t, c: c.c, p: c.p }); act({ add: [s], del: [] }); due = false; frame(); } wipe(); }
  if (c.k == 'erase' && c.del.length) act({ add: [], del: c.del }, true);
- if (c.k == 'lasso') { wipe(); const set = new Set(visible().filter(s => { let k = 0; for (let i = 0; i < s.p.length; i += 3) k += inside(s.p[i], s.p[i + 1], c.p); return k > s.p.length / 6; })); pick(set); }
- if (c.k == 'move') { const { dx, dy } = sel; if (cancel || !dx && !dy) { sel.dx = sel.dy = 0; showSel(); draw(); } else { const add = [...sel.set].map(s => { const p = s.p.map((v, i) => i % 3 == 0 ? v + dx : i % 3 == 1 ? v + dy : v); return shape({ a: s.a == 'pin' ? 'pin' : anchor(p[0], p[1]), t: s.t, c: s.c, p }); }), del = [...sel.set]; sel = null; act({ add, del }); pick(new Set(add)); } }
+ if (c.k == 'crop') { wipe(); if (!cancel && c.far) cropped(c.p); }
+ if (c.k == 'carry') { const { dx, dy } = crop; if (cancel || !c.far) { crop.dx = crop.dy = 0; showCrop(); draw(); } else if (overS(c.ex, c.ey)) { crop.dx = crop.dy = 0; const y = within(() => toW(c.ex, c.ey)[1]); toSheet(pieces(crop), crop.b, y); crop = null; showCrop(); draw(); } else drop_(dx, dy); }
+ if (c.k == 'lasso') { wipe(); const set = new Set(visible().filter(s => { if (s.src) return inside((s.p[0] + s.p[3]) / 2, (s.p[1] + s.p[4]) / 2, c.p); let k = 0; for (let i = 0; i < s.p.length; i += 3) k += inside(s.p[i], s.p[i + 1], c.p); return k > s.p.length / 6; })); if (!set.size && !c.far) { const [x, y] = c.p, hit = visible().filter(s => s.src && x > s.p[0] && x < s.p[3] && y > s.p[1] && y < s.p[4]).pop(); if (hit) { if (!hit.b) shape(hit); const b = hit.b; set.add(hit); for (const s of visible()) { if (s.src || s.a != hit.a) continue; if (!s.b) shape(s); const u = (s.b[0] + s.b[2]) / 2, v = (s.b[1] + s.b[3]) / 2; if (u > b[0] && u < b[2] && v > b[1] && v < b[3]) set.add(s); } } } /* a clip comes with the writing on it */ pick(set); }
+ if (c.k == 'move') { const { dx, dy } = sel; if (cancel || !dx && !dy) { sel.dx = sel.dy = 0; showSel(); draw(); } else { const add = [...sel.set].map(s => { const p = s.p.map((v, i) => i % 3 == 0 ? v + dx : i % 3 == 1 ? v + dy : v); return shape({ a: s.a == 'pin' ? 'pin' : anchor(p[0], p[1]), t: s.t, c: s.c, p, src: s.src }); }), del = [...sel.set]; sel = null; act({ add, del }); pick(new Set(add)); } }
  quiet = setTimeout(() => R.classList.remove('writing'), 900); pump(); settle();
 }
 function pick(set) { if (!inS && set.size && S.r && [...set].every(s => isSheet(s.a))) return within(() => pick(set)); sel = null; if (set.size) { let b = [1e9, 1e9, -1e9, -1e9]; for (const s of set) b = [Math.min(b[0], s.b[0]), Math.min(b[1], s.b[1]), Math.max(b[2], s.b[2]), Math.max(b[3], s.b[3])]; const k = 8 / cam.z; sel = { set, b: [b[0] - k, b[1] - k, b[2] + k, b[3] + k], dx: 0, dy: 0, sheet: [...set].every(s => isSheet(s.a)) }; } showSel(); draw(); }
-function showSel() { if (sel?.sheet && !inS && S.r) return within(showSel); const e = $('selb'); e.hidden = !sel; if (!sel) return; $('pin').hidden = shut() || sel.sheet; $('keep').hidden = sel.sheet; $('pin').textContent = [...sel.set].every(s => s.a == 'pin') ? 'Unpin' : 'Pin across pages'; const w = e.offsetWidth, x = ((sel.b[0] + sel.b[2]) / 2 - cam.x) * cam.z + W / 2, y = (sel.b[1] - cam.y) * cam.z + H / 2 - 66; e.style.left = clamp(x - w / 2, 10, Math.max(10, W - w - 10)) + 'px'; e.style.top = clamp(y, 74, H - 140) + 'px'; }
+function cropped(p) { // turn the box that was drawn into a piece of the page it started on
+ const [px, py] = [p[0], p[1]], first = !shut() && first_(px, py), n = shut() ? 1 : pagesOf(spread)[first ? 0 : 1], src = n <= doc.n && real(n), [ox_, oy_] = org(first);
+ const x0 = clamp(Math.min(p[0], p[2]) - ox_, 0, PW), x1 = clamp(Math.max(p[0], p[2]) - ox_, 0, PW), y0 = clamp(Math.min(p[1], p[3]) - oy_, 0, PH), y1 = clamp(Math.max(p[1], p[3]) - oy_, 0, PH);
+ if ((x1 - x0) * cam.z < 14 || (y1 - y0) * cam.z < 14) return; if (!src || src > root().n) return toast('There is nothing printed here to clip.');
+ const b = [x0 + ox_, y0 + oy_, x1 + ox_, y1 + oy_], own = by('p' + n).filter(s => { if (!s.b) shape(s); const x = (s.b[0] + s.b[2]) / 2, y = (s.b[1] + s.b[3]) / 2; return shown(s) && x > b[0] && x < b[2] && y > b[1] && y < b[3]; }), f = v => Math.round(v * 10) / 10;
+ crop = { n, b, r: [x0, y0, x1 - x0, y1 - y0], own, src: `p${src} ${f(x0)} ${f(y0)} ${f(x1 - x0)} ${f(y1 - y0)}`, dx: 0, dy: 0 }; showCrop(); draw();
+}
+const pieces = q => [{ t: 'clip', c: 0, src: q.src, p: [q.b[0], q.b[1], 0, q.b[2], q.b[3], 0] }, ...q.own]; // the clip and the writing on it
+function showCrop() { const e = $('clipb'); e.hidden = !crop; if (!crop) return; $('cdesk').hidden = shut(); const b = crop.b, w = e.offsetWidth, y = (b[1] - cam.y) * cam.z + H / 2 - 66, low_ = (b[3] - cam.y) * cam.z + H / 2 + 12; e.style.left = clamp(((b[0] + b[2]) / 2 - cam.x) * cam.z + W / 2 - w / 2, 10, Math.max(10, W - w - 10)) + 'px'; e.style.top = clamp(y < 74 ? low_ : y, 74, H - 140) + 'px'; }
+function drop_(dx, dy, then) { // leave the piece where it was let go, or beside the book
+ const add = pieces(crop).map(s => { const p = s.p.map((v, i) => i % 3 == 0 ? v + dx : i % 3 == 1 ? v + dy : v); return { ...s, key: undefined, b: null, path: null, p }; }), b = add[0].p, to = anchor((b[0] + b[3]) / 2, (b[1] + b[4]) / 2);
+ for (const s of add) { s.a = to; shape(s); } crop = null; showCrop(); act({ add, del: [] }); setTool('lasso'); pick(new Set(add)); then?.();
+}
+function beside() { // the nearest free place on the desk, level with the piece
+ const [x0, y0, x1, y1] = crop.b, w = x1 - x0, h = y1 - y0, e = PW + (notes ? G + NW : 0) + 36, x = !up && first_(x0, y0) ? -e - w : e; let y = y0;
+ const all = [...by('d' + spread), ...by('pin')].map(s => (s.b || shape(s), s.b)); for (let i = 0; i < 60; i++) { const hit = all.filter(b => b[0] < x + w + 8 && b[2] > x - 8 && b[1] < y + h + 8 && b[3] > y - 8); if (!hit.length) break; y = Math.max(...hit.map(b => b[3])) + 16; }
+ return [x - x0, y - y0];
+}
+async function stored(s) { // a clip that no longer needs its PDF
+ if (!s.src || s.src.startsWith('data:')) return s; const q = part(s.src), k = await root().render(q.n, Math.min(3, 1400 / Math.max(q.w, q.h)), q), png = k.toDataURL('image/png'), jpg = k.toDataURL('image/jpeg', .86); k.width = 0; return { ...s, src: png.length < jpg.length ? png : jpg };
+}
+async function toSheet(items, b, at) { // copy onto the open data sheet, at the size it has on screen; at: height on the sheet, or the end of it
+ const to = S.k, end_ = low(), z = Math.min(cam.z * SW / Math.min(W - 20, 900), (SW - 80) / (b[2] - b[0])), h = (b[3] - b[1]) * z, y = at != null ? Math.max(12, at - h / 2) : end_ ? end_ + 24 : 24, d = doc;
+ try { if (to == 'shared') items = await Promise.all(items.map(stored)); } catch (e) { console.error(e); return toast('That piece could not be copied to the shared sheet.'); } if (gone || d != doc) return;
+ const add = items.map(s => shape({ a: to, t: s.t, c: s.c, src: s.src, p: s.p.map((v, i) => i % 3 == 0 ? 40 + (v - b[0]) * z : i % 3 == 1 ? y + (v - b[1]) * z : v * z) }));
+ act({ add, del: [] }); if (at == null) S.y = Math.max(0, y - 60); if (S.on) { lay(); draw(); } else pull(true); toast(to == 'shared' ? 'Copied to the sheet for all PDFs.' : 'Copied to the sheet for this PDF.');
+}
+function showSel() { showCrop(); if (sel?.sheet && !inS && S.r) return within(showSel); const e = $('selb'); e.hidden = !sel; if (!sel) return; $('pin').hidden = shut() || sel.sheet; $('keep').hidden = sel.sheet; $('pin').textContent = [...sel.set].every(s => s.a == 'pin') ? 'Unpin' : 'Pin across pages'; const w = e.offsetWidth, x = ((sel.b[0] + sel.b[2]) / 2 - cam.x) * cam.z + W / 2, y = (sel.b[1] - cam.y) * cam.z + H / 2 - 66; e.style.left = clamp(x - w / 2, 10, Math.max(10, W - w - 10)) + 'px'; e.style.top = clamp(y, 74, H - 140) + 'px'; }
 
 /* ---------- fingers and mouse ---------- */
 const begin_ = e => overS(X_(e), Y_(e)) ? within(() => start(e)) : start(e);
@@ -488,14 +545,14 @@ R.addEventListener('keydown', e => {
  if (e.target.tagName == 'INPUT') { if (e.key == 'Escape') pops(); return; }
  const k = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && k == 'z') { e.preventDefault(); e.stopPropagation(); return e.shiftKey ? history(redo, undo, false) : history(undo, redo, true); }
  if (e.ctrlKey || e.metaKey || e.altKey) return; if (k == ' ' && e.target == R) { space = true; e.preventDefault(); }
- if (k == 'arrowright' || up && k == 'arrowdown') step(1); if (k == 'arrowleft' || up && k == 'arrowup') step(-1); if (k == 'escape') { pops(); sel = null; showSel(); draw(); } if ((k == 'delete' || k == 'backspace') && sel) $('del').click();
- const t = { p: 'pen', h: 'hi', e: 'erase', l: 'lasso', v: 'hand' }[k]; if (t) setTool(t); if (k == 'd' && !loading) pull(!S.on); const v = { 1: 'desk', 2: 'spread', 3: 'focus' }[k]; if (v) look(v);
+ if (k == 'arrowright' || up && k == 'arrowdown') step(1); if (k == 'arrowleft' || up && k == 'arrowup') step(-1); if (k == 'escape') { pops(); sel = crop = null; showSel(); draw(); } if ((k == 'delete' || k == 'backspace') && sel) $('del').click();
+ const t = { p: 'pen', h: 'hi', e: 'erase', l: 'lasso', c: 'clip', v: 'hand' }[k]; if (t) setTool(t); if (k == 'd' && !loading) pull(!S.on); const v = { 1: 'desk', 2: 'spread', 3: 'focus' }[k]; if (v) look(v);
 });
 R.addEventListener('keyup', e => { if (e.key == ' ') space = false; });
 
 /* ---------- controls ---------- */
-const TOOLS = [['pen', 'Pen', 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3'], ['hi', 'Highlighter', 'M9 15 6 12l8-8 6 6-8 8zM9 15l-3 3M4 21h9'], ['erase', 'Eraser', 'M8 19 3 14 13 4l7 7-8 8zM8 9l7 7M8 19h12'], ['lasso', 'Select', 'M12 4c5 0 9 2.5 9 6s-4 6-9 6-9-2.5-9-6 4-6 9-6zM7 15c-2 2 1 3 0 6'], ['hand', 'Hand: drag to move or turn pages', 'M8 12V6a1.5 1.5 0 0 1 3 0v5V4.500a1.5 1.5 0 0 1 3 0V11V6a1.5 1.5 0 0 1 3 0v8c0 4-2 7-6 7-3 0-4-1-7-7 1-2 3-1 4 1']];
-function setTool(t) { tool = t; if (sel) { sel = null; showSel(); draw(); } bar(); }
+const TOOLS = [['pen', 'Pen', 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3'], ['hi', 'Highlighter', 'M9 15 6 12l8-8 6 6-8 8zM9 15l-3 3M4 21h9'], ['erase', 'Eraser', 'M8 19 3 14 13 4l7 7-8 8zM8 9l7 7M8 19h12'], ['lasso', 'Select', 'M12 4c5 0 9 2.5 9 6s-4 6-9 6-9-2.5-9-6 4-6 9-6zM7 15c-2 2 1 3 0 6'], ['clip', 'Clip part of a page', 'M7 2v15h15M2 7h15v15'], ['hand', 'Hand: drag to move or turn pages', 'M8 12V6a1.5 1.5 0 0 1 3 0v5V4.500a1.5 1.5 0 0 1 3 0V11V6a1.5 1.5 0 0 1 3 0v8c0 4-2 7-6 7-3 0-4-1-7-7 1-2 3-1 4 1']];
+function setTool(t) { tool = t; if (crop) { crop = null; showCrop(); draw(); } if (sel) { sel = null; showSel(); draw(); } bar(); }
 function bar() {
  const set = tool == 'hi' ? HI : INK, d = dark() ? 1 : 0, off = tool == 'pen' || tool == 'hi' ? '' : 'disabled';
  $('tools').innerHTML = TOOLS.map(([k, n, p]) => `<button data-t="${k}" aria-label="${n}" title="${n}" aria-pressed="${k == tool}"><svg viewBox="0 0 24 24"><path d="${p}"/></svg></button>`).join('') + '<span class="sep"></span>' + set.map((c, i) => `<button class="sw" ${off} data-c="${i}" aria-label="${c[2]}" aria-pressed="${i == col}" style="--c:${c[d]}"><i></i></button>`).join('') + '<span class="sep"></span>' + [5, 9, 14].map((s, i) => `<button class="sz" ${off} data-s="${i}" aria-label="${['Fine', 'Medium', 'Bold'][i]}" aria-pressed="${i == size}"><i style="width:${s}px;height:${s}px"></i></button>`).join('');
@@ -514,11 +571,9 @@ $('views').onclick = e => { const v = e.target.dataset.v; if (v) look(v); };
 handle($('sheetb')); handle($('grab'));
 $('sheetb').onclick = e => { if (e.currentTarget.dataset.dragged || loading) return; pops(); pull(!S.on); }; $('sheetx').onclick = () => pull(false);
 $('grab').addEventListener('click', e => { const k = e.target.dataset.k; if (!k || k == S.k) return; if (sel?.sheet) { sel = null; showSel(); } roll = null; S.k = k; S.y = 0; host.saveOptions({ sheetTab: k }); tabs_(); });
-$('keep').onclick = () => { // copy the selected writing to the end of the sheet, at the size it has on screen
- const b = sel.b, end_ = low(), z = Math.min(cam.z * SW / Math.min(W - 20, 900), (SW - 80) / (b[2] - b[0])), y = end_ ? end_ + 24 : 24;
- const add = [...sel.set].map(s => shape({ a: S.k, t: s.t, c: s.c, p: s.p.map((v, i) => i % 3 == 0 ? 40 + (v - b[0]) * z : i % 3 == 1 ? y + (v - b[1]) * z : v * z) }));
- sel = null; showSel(); act({ add, del: [] }); S.y = Math.max(0, y - 60); if (S.on) { lay(); draw(); } else pull(true); toast(S.k == 'shared' ? 'Copied to the sheet for all PDFs.' : 'Copied to the sheet for this PDF.');
-};
+$('keep').onclick = () => { const s = [...sel.set], b = sel.b; sel = null; showSel(); toSheet(s, b); };
+$('csheet').onclick = () => { const q = crop; crop = null; showSel(); toSheet(pieces(q), q.b); };
+$('cdesk').onclick = () => { const [x, y] = beside(); drop_(x, y, () => { if (S.on) pull(false); view = 'desk'; layout(); buttons(); fly(deskCam()); $('selb').hidden = true; setTimeout(() => sel && showSel(), 380); }); };
 $('pagesb').onclick = () => { if (S.on) pull(false); stripOn = $('strip').hidden; layout(); look(view); };
 $('notes').onclick = () => { notes = !notes; sel = null; showSel(); opts(); look(view); };
 $('finger').onclick = () => { finger = !finger; opts(); toast(finger ? 'One finger draws. Use two fingers to move, or the hand tool to turn pages.' : 'Fingers move and turn pages. The pen draws.'); };
@@ -528,7 +583,7 @@ $('del').onclick = () => { const del = [...sel.set]; sel = null; showSel(); act(
 $('pin').onclick = () => { const del = [...sel.set], un = del.every(s => s.a == 'pin'), add = del.map(s => ({ ...s, a: un ? anchor(s.p[0], s.p[1]) : 'pin', key: undefined })); act({ add, del }); pick(new Set(add)); toast(un ? 'Unpinned. It now belongs to this spread.' : 'Pinned. It stays put when you turn the page.'); };
 function opts() { $('notes').setAttribute('aria-pressed', notes); $('finger').setAttribute('aria-pressed', finger); $('dark').setAttribute('aria-pressed', dark()); R.classList.toggle('is-dark', dark()); host.saveOptions({ notes, finger, paper }); }
 let lastDark = null;
-function theme() { if (dark() === lastDark) return; lastDark = dark(); R.classList.toggle('is-dark', lastDark); for (const h of cache.values()) h.k.width = 0; cache.clear(); queue = queue.filter(j => (j.r?.(), false)); bar(); opts(); strip(); draw(); settle(); }
+function theme() { if (dark() === lastDark) return; lastDark = dark(); R.classList.toggle('is-dark', lastDark); for (const h of cache.values()) h.k.width = 0; cache.clear(); forget(); queue = queue.filter(j => (j.r?.(), false)); bar(); opts(); strip(); draw(); settle(); }
 let toastT = 0; function toast(m, ms = 3600) { $('toast').textContent = m; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, ms); }
 let hinting = false; function hint() { if (hinting) { hinting = false; $('toast').hidden = true; } }
 function layout() { const s = S.on || !(stripOn ?? (view != 'focus' && H > 560)); $('strip').hidden = s; $('pagesb').setAttribute('aria-pressed', !s); if (!s) mark(); if (S.t) lay(); }
@@ -640,7 +695,7 @@ function drop(l) { if (book?.id == l.id) leave(); marks = marks.filter(m => m.l 
 // A booklet is shown as a small document of its own. Page ink is moved to whichever side the page now sits on,
 // and moved back when saved, so writing on a page appears in both places. Desks belong to the booklet.
 const baseLeft = n => !(root().n > 1 && n == 1) && isLeft(n);
-function shift(s, a, from, to, key) { if (up) { const d = from == to ? 0 : from ? PH : -PH; return { a, t: s.t, c: s.c, key, p: d ? s.p.map((v, i) => i % 3 == 1 ? v + d : v) : s.p }; } const d = from == to ? 0 : (onPage(s) ? PW : 2 * PW + 2 * G + NW) * (from ? 1 : -1); return { a, t: s.t, c: s.c, key, p: d ? s.p.map((v, i) => i % 3 ? v : v + d) : s.p }; }
+function shift(s, a, from, to, key) { if (up) { const d = from == to ? 0 : from ? PH : -PH; return { a, t: s.t, c: s.c, src: s.src, key, p: d ? s.p.map((v, i) => i % 3 == 1 ? v + d : v) : s.p }; } const d = from == to ? 0 : (onPage(s) ? PW : 2 * PW + 2 * G + NW) * (from ? 1 : -1); return { a, t: s.t, c: s.c, src: s.src, key, p: d ? s.p.map((v, i) => i % 3 ? v : v + d) : s.p }; }
 function full() {
  if (!book) return ink; const { id, map } = book, pre = 'b' + id + ':';
  return book.rest.concat(ink.map(s => { if (s.a == 'pin' || isSheet(s.a)) return s; const k = +s.a.slice(1); if (s.a[0] == 'd') return { ...s, a: s.key || pre + 'd' + (map[2 * k + 1] || map[2 * k + 2]) }; if (k < 2) return { ...s, a: pre + (k ? 'cover' : 'in') }; return shift(s, 'p' + map[k], isLeft(k), baseLeft(map[k])); }));
@@ -698,16 +753,16 @@ function adopt(data) {
  if (was.b && listOf(was.b) && inList(was.b).length) { read(was.b); spread = clamp(was.k, first(), spreads() - 1); view = was.v; after(); } cam = was.c; draw(); settle(); if (!mine) { dirty_ = false; clearTimeout(saveT); saveT = 0; }
 }
 function show(d, list, at, v = 'spread') {
- doc = d; sel = null; showSel(); undo = []; redo = []; for (const h of cache.values()) h.k.width = 0; cache.clear(); queue = queue.filter(j => (j.r?.(), false)); ink = list; spread = clamp(at, first(), spreads() - 1); reindex();
+ doc = d; sel = crop = null; forget(); showSel(); undo = []; redo = []; for (const h of cache.values()) h.k.width = 0; cache.clear(); queue = queue.filter(j => (j.r?.(), false)); ink = list; spread = clamp(at, first(), spreads() - 1); reindex();
  $('name').querySelector('span').textContent = d.name; contents(); strip(); view = v; layout(); buttons(); cam = camFor(view); draw(); settle();
 }
 let greeted = false; function greet() { if (greeted || host.options().greeted) return; greeted = true; host.saveOptions({ greeted: true }); hinting = true; toast('Write with your Pencil. Swipe ' + (up ? 'up' : 'with a finger') + ' to turn the page, double-tap to focus. Tap a top corner to bookmark.', 8000); }
 let pdf = null;
 async function open(file, name, data, at, page, shared) { // file: a PDF.js document
  pdf = file; const raw = (await pdf.getPage(1)).getViewport({ scale: 1 }), k = raw.width > raw.height ? SLIDE / raw.width : 1, v = { width: raw.width * k, height: raw.height * k }; if (gone) return;
- const d = { id: name, name, n: pdf.numPages, w: v.width, h: v.height, k, async render(n, s) {
-  const pg = await pdf.getPage(n), a = pg.getViewport({ scale: 1 }), f = Math.min(v.width / a.width, v.height / a.height) * s, k = document.createElement('canvas'); k.width = Math.round(v.width * s); k.height = Math.round(v.height * s);
-  const c = k.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, k.width, k.height); await pg.render({ canvasContext: c, viewport: pg.getViewport({ scale: f, offsetX: (k.width - a.width * f) / 2, offsetY: (k.height - a.height * f) / 2 }) }).promise; pg.cleanup(); return k; } };
+ const d = { id: name, name, n: pdf.numPages, w: v.width, h: v.height, k, async render(n, s, q = { x: 0, y: 0, w: v.width, h: v.height }) { // q: only this part of the page
+  const pg = await pdf.getPage(n), a = pg.getViewport({ scale: 1 }), f = Math.min(v.width / a.width, v.height / a.height) * s, k = document.createElement('canvas'); k.width = Math.max(1, Math.round(q.w * s)); k.height = Math.max(1, Math.round(q.h * s));
+  const c = k.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, k.width, k.height); await pg.render({ canvasContext: c, viewport: pg.getViewport({ scale: f, offsetX: (v.width * s - a.width * f) / 2 - q.x * s, offsetY: (v.height * s - a.height * f) / 2 - q.y * s }) }).promise; pg.cleanup(); return k; } };
  load(d, data, page ? -1 : at, shared); if (page) show_page(page);
  setTimeout(async () => { // chapter titles arrive after the pages; until then Contents lists page numbers
   const out = [], walk = async (l, k) => { for (const o of l || []) { if (gone || out.length > 300) return; try { const t = typeof o.dest == 'string' ? await pdf.getDestination(o.dest) : o.dest; if (t) out.push([(k ? '    ' : '') + o.title, (typeof t[0] == 'number' ? t[0] : await pdf.getPageIndex(t[0])) + 1]); } catch {} if (!k) await walk(o.items, 1); } };
@@ -724,7 +779,7 @@ function show_page(n) { // jump straight to a PDF page, for links
 }
 function destroy() {
  pops(); if (cur) end(false); store(); gone = true; loading = true; life.abort(); sizeWatch.disconnect(); seer?.disconnect(); stop(); flip = null; queue = []; for (const t of [saveT, settleT, toastT, quiet, wheelT]) clearTimeout(t);
- for (const h of cache.values()) h.k.width = 0; cache.clear(); base.width = live.width = 0; pdf?.destroy?.(); R.replaceChildren(); R.classList.remove('pdf-desk', 'is-dark', 'writing');
+ for (const h of cache.values()) h.k.width = 0; cache.clear(); forget(); base.width = live.width = 0; pdf?.destroy?.(); R.replaceChildren(); R.classList.remove('pdf-desk', 'is-dark', 'writing');
 }
 
 /* ---------- start ---------- */

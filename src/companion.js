@@ -9,31 +9,32 @@ export const companionPath = pdfPath => pdfPath.replace(/\.pdf$/i, '') + '.desk.
 export function encodeStroke(s) { // positions as differences from the previous point, which keeps the file small
  const out = []; let x = 0, y = 0;
  for (let i = 0; i < s.p.length; i += 3) { const X = Math.round(s.p[i] * XY), Y = Math.round(s.p[i + 1] * XY); out.push(X - x, Y - y, Math.max(1, Math.round(s.p[i + 2] * RAD))); x = X; y = Y; }
- return [s.a, s.t, s.c, out.join(' ')];
+ return s.src ? [s.a, s.t, s.c, out.join(' '), s.src] : [s.a, s.t, s.c, out.join(' ')];
 }
-export function decodeStroke([a, t, c, text]) {
+export function decodeStroke([a, t, c, text, src]) {
  const n = text.split(' ').map(Number), p = []; let x = 0, y = 0;
  for (let i = 0; i + 2 < n.length; i += 3) { x += n[i]; y += n[i + 1]; p.push(x / XY, y / XY, n[i + 2] / RAD); }
- return { a, t, c, p };
+ return src ? { a, t, c, p, src } : { a, t, c, p };
 }
 
 /** Returns the saved data, null if the file holds none, and throws if it holds data that cannot be read. */
 export function parseCompanion(text) {
  const block = text.match(BLOCK); if (!block) { if (/pdf-desk:start|pdf-desk-data/.test(text)) throw new Error('The PDF Desk section is damaged'); return null; }
  const m = block[0].match(DATA); if (!m) throw new Error('The PDF Desk section has no data');
- if (+m[1] > 2) throw new Error('This file was saved by a newer version of PDF Desk');
+ if (+m[1] > 4) throw new Error('This file was saved by a newer version of PDF Desk');
  const d = JSON.parse(m[2]); if (!Array.isArray(d.ink) || !Array.isArray(d.lists) || !Array.isArray(d.marks)) throw new Error('The PDF Desk data is incomplete');
- return { ink: d.ink, lists: d.lists, marks: d.marks, ...(+m[1] == 2 && { up: true }) };
+ return { ink: d.ink, lists: d.lists, marks: d.marks, ...(+m[1] % 2 == 0 && { up: true }) };
 }
 
 const plain = s => s.replace(/[\[\]|#^\n\r]/g, ' ').replace(/%%/g, '%').replace(/\s+/g, ' ').trim() || 'Untitled';
 export function renderBlock(data, pdfPath) {
  const parts = data.lists.map(l => [l, data.marks.filter(m => m.l == l.id).sort((p, q) => p.n - q.n)]).filter(([, m]) => m.length)
   .map(([l, m]) => `## ${plain(l.name)}\n\n${m.map(q => { const at = data.titles?.[q.n] ?? q.n; return `- [[${pdfPath}#page=${q.n}|${plain(q.name)}]]${at == 'Cover' ? ' (cover)' : ` (page ${at})`}`; }).join('\n')}\n`);
- // Format 2 marks slides stacked one above the other. Version 0.1 refuses to open it rather than misplace the ink.
+ // Even formats mark slides stacked one above the other; 3 and 4 hold clips. Versions that do not know a format
+ // refuse to open it rather than misplace or lose something.
  // "%" is escaped so nothing inside the data can close the comment early
  const json = JSON.stringify({ lists: data.lists, marks: data.marks, ink: data.ink }).replace(/%/g, '\\u0025');
- return `${START}\n\n${parts.join('\n')}${parts.length ? '\n' : ''}%% pdf-desk-data ${data.up ? 2 : 1}\n${json}\n%%\n${END}`;
+ return `${START}\n\n${parts.join('\n')}${parts.length ? '\n' : ''}%% pdf-desk-data ${(data.up ? 2 : 1) + (data.ink.some(s => s[4]) ? 2 : 0)}\n${json}\n%%\n${END}`;
 }
 export function updateCompanion(text, data, pdfPath) {
  const block = renderBlock(data, pdfPath);

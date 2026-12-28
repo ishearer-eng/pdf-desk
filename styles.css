@@ -69,8 +69,8 @@
 .pdf-desk.pdf-desk #pd-menu{right:10px;top:72px;width:270px}
 .pdf-desk.pdf-desk #pd-menu button[aria-pressed=true]::after{content:"On";margin-left:auto}
 .pdf-desk.pdf-desk #pd-menu button[aria-pressed=false]::after{content:"Off";margin-left:auto;color:var(--dim)}
-.pdf-desk.pdf-desk #pd-selb{display:flex}
-.pdf-desk.pdf-desk #pd-selb button{width:auto}
+.pdf-desk.pdf-desk #pd-selb,.pdf-desk.pdf-desk #pd-clipb{display:flex}
+.pdf-desk.pdf-desk #pd-selb button,.pdf-desk.pdf-desk #pd-clipb button{width:auto}
 .pdf-desk.pdf-desk #pd-toast{position:absolute;left:50%;top:78px;transform:translateX(-50%);background:var(--ink);color:var(--desk);padding:9px 16px;border-radius:12px;max-width:min(560px,calc(100cqw - 32px));text-align:center;pointer-events:none}
 @container pdfdesk (max-width:1100px){
 .pdf-desk.pdf-desk #pd-strip{order:-1;flex-basis:100%}
@@ -110,8 +110,8 @@ body:not(.is-mobile) .pdf-desk.pdf-desk #pd-bot{bottom:32px}
 .pdf-desk.pdf-desk #pd-name{max-width:140px}
 .pdf-desk.pdf-desk #pd-top:has(#pd-exit:not([hidden])) #pd-name{display:none}
 .pdf-desk.pdf-desk #pd-exit{border-left:0;border-radius:12px;padding:0 8px}
-.pdf-desk.pdf-desk .tools button{min-width:40px;padding:0}
-.pdf-desk.pdf-desk .tools .sw,.pdf-desk.pdf-desk .tools .sz{min-width:30px}
+.pdf-desk.pdf-desk .tools button{min-width:38px;padding:0}
+.pdf-desk.pdf-desk .tools .sw,.pdf-desk.pdf-desk .tools .sz{min-width:26px}
 }
 /* data sheet: the paper is drawn on the canvas, this is only its top edge */
 .pdf-desk.pdf-desk #pd-sheet{position:absolute;pointer-events:none}
@@ -120,3 +120,8 @@ body:not(.is-mobile) .pdf-desk.pdf-desk #pd-bot{bottom:32px}
 .pdf-desk.pdf-desk #pd-grab>i{position:absolute;left:50%;top:6px;width:44px;height:5px;margin-left:-22px;border-radius:3px;background:var(--dim);opacity:.6}
 .pdf-desk.pdf-desk #pd-grab button{height:36px}
 .pdf-desk.pdf-desk #pd-sheetb{touch-action:none}
+@container pdfdesk (max-width:430px){
+.pdf-desk.pdf-desk .tools button{min-width:28px}
+.pdf-desk.pdf-desk .tools .sw,.pdf-desk.pdf-desk .tools .sz{min-width:19px}
+.pdf-desk.pdf-desk .tools .sep{margin:0 1px}
+}

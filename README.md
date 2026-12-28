@@ -19,6 +19,10 @@ Portrait PDFs open like a book: two pages side by side, swipe sideways to turn. 
 
 PDF Desk opens PDFs in place of Obsidian's own viewer. To change that, use Settings > PDF Desk, or choose "Open in Obsidian's PDF viewer" in a PDF's file menu.
 
+## Clips
+
+With the clip tool, drag a box around part of a page. Then drag the piece onto the desk or the data sheet, or use the buttons beside it. Writing inside the box comes along. Tap a clip with the select tool to move or delete it.
+
 ## Data sheet
 
 Tap Data sheet, or drag it upwards, to pull up a sheet you can write on over any page. "This PDF" is kept with the PDF's notes. "All PDFs" is one sheet for the whole vault, kept in `PDF Desk data sheet.md`. To copy writing onto the sheet, circle it with the select tool and choose Save to data sheet.
