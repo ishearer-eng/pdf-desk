@@ -469,6 +469,7 @@ function start(e) {
   else { crop = null; showCrop(); draw(); cur = { id: e.pointerId, k: 'crop', p: [x, y, x, y] }; }
  }
  else if (tool == 'erase') { cur = { id: e.pointerId, k: 'erase', del: [] }; rub(e); }
+ else if (tool == 'lasso' && clipAt(x, y).size) { pick(clipAt(x, y)); $('selb').hidden = true; cur = { id: e.pointerId, k: 'move', x, y }; }
  else if (tool == 'lasso' || tool == 'clip') cur = { id: e.pointerId, k: 'lasso', p: [x, y] };
  else { cur = { id: e.pointerId, k: 'ink', a: anchor(x, y), t: tool, c: col, p: [] }; add(e); showLive(e); }
  cur.back = back; cur.cx = X_(e); cur.cy = Y_(e); cur.sheet = inS; clearTimeout(quiet); R.classList.add('writing');
@@ -504,6 +505,11 @@ function clipAt(x, y) { // the clip here, with the writing on it
 }
 function touched(x, y) { // a finger tapped here: take hold of a clip whatever the tool, or let go of it
  return (overS(x, y) ? within : f => f())(() => { const at = toW(x, y); if (sel && !!sel.sheet == inS && grip(...at)) return true; const set = clipAt(...at), t = was || tool; if (set.size) { setTool('lasso'); if (t != 'lasso') was = t; pick(set); return true; } if (sel) { if (was) setTool(was); else { sel = null; showSel(); draw(); } return true; } return false; });
+}
+function lift(e, x0, y0) { // a finger drags from here: if that is a clip lying on the desk or a sheet, it moves the clip
+ const sh = overS(x0, y0); return tool != 'hand' && (sh ? within : f => f())(() => {
+  const [x, y] = toW(x0, y0), set = clipAt(x, y), [s] = set; if (!s || /^p\d/.test(s.a) || (s.b[2] - s.b[0]) * cam.z > W * .8 || (s.b[3] - s.b[1]) * cam.z > H * .8) return false; // on a page a drag turns it, and a clip that fills the screen has to let you pan
+  const t = was || tool; setTool('lasso'); if (t != 'lasso') was = t; pick(set); $('selb').hidden = true; cur = { id: e.pointerId, k: 'move', x, y, cx: x0, cy: y0, sheet: sh, touch: true, first: e }; move(e); return true; });
 }
 function pick(set) { if (!inS && set.size && S.r && [...set].every(s => isSheet(s.a))) return within(() => pick(set)); sel = null; if (set.size) { let b = [1e9, 1e9, -1e9, -1e9]; for (const s of set) b = [Math.min(b[0], s.b[0]), Math.min(b[1], s.b[1]), Math.max(b[2], s.b[2]), Math.max(b[3], s.b[3])]; const k = 8 / cam.z; sel = { set, b: [b[0] - k, b[1] - k, b[2] + k, b[3] + k], dx: 0, dy: 0, k: 1, pad: k, sheet: [...set].every(s => isSheet(s.a)) }; } showSel(); draw(); }
 function cropped(p) { // turn the box that was drawn into a piece of the page it started on
@@ -564,12 +570,12 @@ base.addEventListener('pointermove', e => {
  if (e.pointerType == 'pen') seenPen = performance.now();
  if (cur?.id == e.pointerId) { if (cur.touch) cur.first = e; return cur.sheet ? within(() => move(e)) : move(e); }
  const f = roll?.p?.get(e.pointerId); if (f) { const n = performance.now(), mid = () => { const [a, b] = roll.p.values(); return b ? [(a.x + b.x) / 2, (a.y + b.y) / 2, Math.hypot(a.x - b.x, a.y - b.y) || 1] : [a.x, a.y, 0]; };
-  if (!roll.go) { if (roll.n < 2 && Math.hypot(X_(e) - f.x, Y_(e) - f.y) < 7) return; roll.go = true; } const [x, y, d] = mid(); f.x = X_(e); f.y = Y_(e); const [X, Y, d2] = mid(), k = Math.max(1, n - roll.t); roll.vx = roll.vx * .5 + (x - X) / k * .5; roll.vy = roll.vy * .5 + (y - Y) / k * .5; roll.t = n; scrollS(x - X, y - Y); if (d) zoomS(d2 / d, X, Y); return; }
+  if (!roll.go) { if (roll.n < 2 && Math.hypot(X_(e) - f.x, Y_(e) - f.y) < 7) return; if (roll.n < 2 && lift(e, f.x, f.y)) { roll = null; return; } roll.go = true; } const [x, y, d] = mid(); f.x = X_(e); f.y = Y_(e); const [X, Y, d2] = mid(), k = Math.max(1, n - roll.t); roll.vx = roll.vx * .5 + (x - X) / k * .5; roll.vy = roll.vy * .5 + (y - Y) / k * .5; roll.t = n; scrollS(x - X, y - Y); if (d) zoomS(d2 / d, X, Y); return; }
  const p = pts.get(e.pointerId); if (!p || !g) return; p.x = X_(e); p.y = Y_(e);
  if (g.m == 'pinch') { const a = [...pts.values()], d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), x = (a[0].x + a[1].x) / 2, y = (a[0].y + a[1].y) / 2; cam.x -= (x - g.x) / cam.z; cam.y -= (y - g.y) / cam.z; zoom(d / (g.d || 1), x, y); Object.assign(g, { d, x, y }); showSel(); return; }
  const X = p.x - g.x0, Y = p.y - g.y0, P = up ? Y : X, Q = up ? X : Y;
  if (!g.m) {
-  if (Math.hypot(X, Y) < 9) return; g.m = 'pan'; hint();
+  if (Math.hypot(X, Y) < 9) return; if (lift(e, g.x0, g.y0)) { g = null; pts.clear(); tap = null; hint(); return; } g.m = 'pan'; hint();
   if (Math.abs(P) > 1.4 * Math.abs(Q) && (shut() ? onCover : onSheet)(g.x0, g.y0) && cam.z < focusCam(1).z * 1.12) {
    const d = P < 0 ? 1 : -1, s = side(), inner = view == 'focus' && !shut() && (d > 0 ? !s && pagesOf(spread)[1] <= doc.n : s && pagesOf(spread)[0]);
    if (inner) { g.m = 'slide'; g.s = s; g.c = up ? cam.y : cam.x; }

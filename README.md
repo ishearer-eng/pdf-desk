@@ -21,7 +21,7 @@ PDF Desk opens PDFs in place of Obsidian's own viewer. To change that, use Setti
 
 ## Clips
 
-With the clip tool, drag a box around part of a page. Then drag the piece onto the desk or the data sheet, or use the buttons beside it. Writing inside the box comes along. Tap a clip with a finger, or with the select tool, to take hold of it. Then drag it to move it, drag a corner to resize it, or delete it. The corners also resize writing circled with the select tool.
+With the clip tool, drag a box around part of a page. Then drag the piece onto the desk or the data sheet, or use the buttons beside it. Writing inside the box comes along. Drag a clip on the desk or a sheet with a finger, or with the select tool, to move it. Tap it to show its corners, and drag one to resize it. The corners also resize writing circled with the select tool.
 
 ## Data sheet
 
