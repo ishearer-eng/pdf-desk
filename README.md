@@ -25,7 +25,7 @@ With the clip tool, drag a box around part of a page. Then drag the piece onto t
 
 ## Data sheet
 
-Tap Data sheet, or drag it upwards, to pull up a sheet you can write on over any page. "This PDF" is kept with the PDF's notes. "All PDFs" is one sheet for the whole vault, kept in `PDF Desk data sheet.md`. To copy writing onto the sheet, circle it with the select tool and choose Save to data sheet.
+Tap Data sheet, or drag it upwards, to pull up a sheet you can write on over any page. "This PDF" is kept with the PDF's notes. "All PDFs" is one sheet for the whole vault, kept in `PDF Desk data sheet.md`. Use + to add more sheets, each with its own name and kept either with this PDF or in every PDF; the ⋯ button renames or deletes the open one. To copy writing onto a sheet, circle it with the select tool and choose Save to data sheet.
 
 ## Where your work is saved
 

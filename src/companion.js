@@ -21,20 +21,20 @@ export function decodeStroke([a, t, c, text, src]) {
 export function parseCompanion(text) {
  const block = text.match(BLOCK); if (!block) { if (/pdf-desk:start|pdf-desk-data/.test(text)) throw new Error('The PDF Desk section is damaged'); return null; }
  const m = block[0].match(DATA); if (!m) throw new Error('The PDF Desk section has no data');
- if (+m[1] > 4) throw new Error('This file was saved by a newer version of PDF Desk');
+ if (+m[1] > 6) throw new Error('This file was saved by a newer version of PDF Desk');
  const d = JSON.parse(m[2]); if (!Array.isArray(d.ink) || !Array.isArray(d.lists) || !Array.isArray(d.marks)) throw new Error('The PDF Desk data is incomplete');
- return { ink: d.ink, lists: d.lists, marks: d.marks, ...(+m[1] % 2 == 0 && { up: true }) };
+ return { ink: d.ink, lists: d.lists, marks: d.marks, ...(d.sheets?.length && { sheets: d.sheets }), ...(+m[1] % 2 == 0 && { up: true }) };
 }
 
 const plain = s => s.replace(/[\[\]|#^\n\r]/g, ' ').replace(/%%/g, '%').replace(/\s+/g, ' ').trim() || 'Untitled';
 export function renderBlock(data, pdfPath) {
  const parts = data.lists.map(l => [l, data.marks.filter(m => m.l == l.id).sort((p, q) => p.n - q.n)]).filter(([, m]) => m.length)
   .map(([l, m]) => `## ${plain(l.name)}\n\n${m.map(q => { const at = data.titles?.[q.n] ?? q.n; return `- [[${pdfPath}#page=${q.n}|${plain(q.name)}]]${at == 'Cover' ? ' (cover)' : ` (page ${at})`}`; }).join('\n')}\n`);
- // Even formats mark slides stacked one above the other; 3 and 4 hold clips. Versions that do not know a format
+ // Even formats mark slides stacked one above the other; 3 and 4 hold clips; 5 and 6 hold named data sheets. Versions that do not know a format
  // refuse to open it rather than misplace or lose something.
  // "%" is escaped so nothing inside the data can close the comment early
- const json = JSON.stringify({ lists: data.lists, marks: data.marks, ink: data.ink }).replace(/%/g, '\\u0025');
- return `${START}\n\n${parts.join('\n')}${parts.length ? '\n' : ''}%% pdf-desk-data ${(data.up ? 2 : 1) + (data.ink.some(s => s[4]) ? 2 : 0)}\n${json}\n%%\n${END}`;
+ const json = JSON.stringify({ lists: data.lists, marks: data.marks, ...(data.sheets?.length && { sheets: data.sheets }), ink: data.ink }).replace(/%/g, '\\u0025');
+ return `${START}\n\n${parts.join('\n')}${parts.length ? '\n' : ''}%% pdf-desk-data ${(data.up ? 2 : 1) + (data.sheets?.length ? 4 : data.ink.some(s => s[4]) ? 2 : 0)}\n${json}\n%%\n${END}`;
 }
 export function updateCompanion(text, data, pdfPath) {
  const block = renderBlock(data, pdfPath);
@@ -45,4 +45,4 @@ export function updateCompanion(text, data, pdfPath) {
 
 // The data sheet every PDF shares is kept in one note of its own, in the same format.
 export const SHARED = 'PDF Desk data sheet.md';
-export const updateShared = (text, ink) => updateCompanion(text || 'The data sheet shared by every PDF in PDF Desk. Open any PDF and pull up the data sheet to see it.', { lists: [], marks: [], ink }, '');
+export const updateShared = (text, data) => updateCompanion(text || 'The data sheets shared by every PDF in PDF Desk. Open any PDF and pull up the data sheet to see them.', { ...data, lists: [], marks: [] }, '');

@@ -13,11 +13,13 @@ const TEMPLATE = `<canvas id="pd-base" class="lay"></canvas><canvas id="pd-live"
  <div class="grp nav"><button id="pd-prev" aria-label="Previous page"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button><span id="pd-pg"></span><button id="pd-next" aria-label="Next page"><svg viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></svg></button></div>
  <div class="grp" id="pd-views"><button data-v="desk">Desk</button><button data-v="spread">Spread</button><button data-v="focus">Focus</button></div>
 </div>
-<div id="pd-sheet" hidden><div id="pd-grab"><i></i><button data-k="sheet">This PDF</button><button data-k="shared">All PDFs</button><span></span><button id="pd-sheetx" aria-label="Close the data sheet"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div></div>
+<div id="pd-sheet" hidden><div id="pd-grab"><i></i><div id="pd-sheets"></div><button id="pd-sheetadd" aria-label="New data sheet"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><span></span><button id="pd-sheetedit" aria-label="Rename or delete this sheet"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button><button id="pd-sheetx" aria-label="Close the data sheet"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div></div>
 <div id="pd-toc" class="pop" hidden></div>
 <div id="pd-menu" class="pop" hidden><button id="pd-notes">Side notes</button><button id="pd-open">Open another PDF</button><button id="pd-link">Copy link to this page</button><button id="pd-notefile">Open the notes file</button><button id="pd-dark">Dark paper</button><button id="pd-finger">Draw with a finger</button><button id="pd-clear">Clear this desk</button></div>
 <div id="pd-mk" class="pop" role="dialog" aria-label="Bookmark" hidden></div>
 <div id="pd-selb" class="pop" hidden><button id="pd-pin">Pin</button><button id="pd-keep">Save to data sheet</button><button id="pd-del">Delete</button></div>
+<div id="pd-shed" class="pop" role="dialog" aria-label="Data sheet name" hidden></div>
+<div id="pd-which" class="pop" hidden></div>
 <div id="pd-clipb" class="pop" hidden><button id="pd-cdesk">Put on desk</button><button id="pd-csheet">Add to data sheet</button></div>
 <div id="pd-toast" role="status" hidden></div>`;
 
@@ -124,16 +126,17 @@ const visible = () => inS ? by(S.k) : shut() ? by('p1').filter(onPage) : [...pag
 const onPage = s => Math.abs(s.p[0]) <= PW;
 const shown = s => notes || s.a[0] != 'p' || Math.abs(s.p[0]) <= PW;
 function apply(op, back) {
+ if (op.sheet) { if (back) sheets.splice(op.at, 0, op.sheet); else sheets = sheets.filter(q => q != op.sheet); }
  const out = new Set(back ? op.add : op.del); ink = ink.filter(s => !out.has(s)).concat(back ? op.del : op.add); reindex(); badges(); save();
 }
-function act(op, done) { op.s = [...op.add, ...op.del].every(s => isSheet(s.a)) ? (op.add[0] || op.del[0]).a : spread; if (done) { reindex(); badges(); save(); } else apply(op); undo.push(op); redo = []; buttons(); draw(); }
-function history(from, to, back) { if (flip || cur || !from.length) return; const op = from.pop(); sel = null; showSel(); if (isSheet(op.s)) { S.k = op.s; if (!S.on) pull(true); else tabs_(); } else if (op.s != spread) jump(op.s); apply(op, back); to.push(op); buttons(); draw(); }
+function act(op, done) { op.s = op.sheet ? op.sheet.id : [...op.add, ...op.del].every(s => isSheet(s.a)) ? (op.add[0] || op.del[0]).a : spread; if (done) { reindex(); badges(); save(); } else apply(op); undo.push(op); redo = []; buttons(); draw(); }
+function history(from, to, back) { if (flip || cur || !from.length) return; const op = from.pop(); sel = null; showSel(); if (isSheet(op.s)) S.k = op.s; else if (op.s != spread) jump(op.s); apply(op, back); if (isSheet(op.s)) { if (!S.on) pull(true); else { tabs_(); lay(); } } to.push(op); buttons(); draw(); }
 
 /* ---------- saving ---------- */
-let sharedKey = '[]'; // the shared data sheet as last loaded or saved
+let sharedKey = ''; // the shared data sheets as last loaded or saved
 let saveT = 0;
-const pack = () => ({ up, lists: lists.map(l => ({ ...l })), marks: marks.map(m => ({ ...m })), ink: full().filter(s => s.a != 'shared').map(encodeStroke), titles: Object.fromEntries(marks.map(m => [m.n, String(baseNum(m.n))])) });
-function store() { clearTimeout(saveT); saveT = 0; if (loading || !dirty_) return; dirty_ = false; host.save(pack()); const s = by('shared').map(encodeStroke), k = JSON.stringify(s); if (k != sharedKey) { sharedKey = k; host.saveShared(s); } }
+const pack = () => ({ up, lists: lists.map(l => ({ ...l })), marks: marks.map(m => ({ ...m })), ink: full().filter(s => !isShared(s.a)).map(encodeStroke), sheets: sheets.filter(q => !isShared(q.id)).map(q => ({ ...q })), titles: Object.fromEntries(marks.map(m => [m.n, String(baseNum(m.n))])) });
+function store() { clearTimeout(saveT); saveT = 0; if (loading || !dirty_) return; dirty_ = false; host.save(pack()); const s = sharedNow(), k = JSON.stringify(s); if (k != sharedKey) { sharedKey = k; host.saveShared(s); } }
 function save() { if (loading) return; dirty_ = true; clearTimeout(saveT); saveT = setTimeout(store, 1500); }
 const position = () => loading || host.savePosition(book ? book.at : spread);
 document.addEventListener('visibilitychange', () => document.hidden && store(), { signal });
@@ -237,9 +240,15 @@ function box_(c, s = sel) {
 /* ---------- data sheets ---------- */
 // A sheet of paper pulled up over the desk. Its ink has the anchor "sheet" (this PDF) or "shared" (every PDF).
 // The drawing tools work on it through within(), which points the camera at the sheet for the length of one call.
-const SW = 800, HEAD = 48, S = { on: false, t: 0, k: host.options().sheetTab == 'shared' ? 'shared' : 'sheet', f: host.options().sheetSize || .5, y: 0, r: null }; // SW: width in sheet units; f: share of the height; y: scroll
+const SW = 800, HEAD = 48, S = { on: false, t: 0, k: host.options().sheetTab || 'sheet', f: host.options().sheetSize || .5, y: 0, r: null }; // SW: width in sheet units; f: share of the height; y: scroll
 let inS = false, home = null, roll = null;
-const isSheet = a => a == 'sheet' || a == 'shared', overS = (x, y) => S.on && S.r && x > S.r.x && x < S.r.x + S.r.w && y > S.r.y && y < S.r.b;
+// Every PDF has the sheets "sheet" (its own) and "shared" (one for all PDFs). Further ones are "sheet:id" and "shared:id".
+// sheets holds the further ones, and either of the first two if it has been renamed.
+let sheets = []; const scrolls = {};
+const FIRST = { sheet: 'This PDF', shared: 'All PDFs' }, isSheet = a => /^(sheet|shared)(:|$)/.test(a), isShared = a => /^shared(:|$)/.test(a);
+const sheetList = () => ['sheet', 'shared'].flatMap(k => [sheets.find(q => q.id == k) || { id: k, name: FIRST[k] }, ...sheets.filter(q => q.id.startsWith(k + ':'))]), sheetName = k => sheetList().find(q => q.id == k)?.name;
+const sharedNow = () => ({ ink: ink.filter(s => isShared(s.a)).map(encodeStroke), sheets: sheets.filter(q => isShared(q.id)).map(q => ({ ...q })) });
+const overS = (x, y) => S.on && S.r && x > S.r.x && x < S.r.x + S.r.w && y > S.r.y && y < S.r.b;
 function within(f) {
  if (inS) return f(); const r = S.r, z = r.w / SW; home = cam; inS = true; cam = { z, x: (W / 2 - r.x) / z, y: S.y + (H / 2 - r.y - HEAD) / z };
  try { return f(); } finally { cam = home; inS = false; }
@@ -252,7 +261,7 @@ function sheetTo() {
  c.beginPath(); c.rect(r.x, r.y + HEAD, r.w, r.b - r.y - HEAD); c.clip();
  c.strokeStyle = dk ? '#424248' : '#dfe3ec'; c.lineWidth = 1; c.beginPath(); for (let y = 32 - S.y % 32; r.y + HEAD + y * z < r.b; y += 32) { const Y = Math.round(r.y + HEAD + y * z) + .5; c.moveTo(r.x, Y); c.lineTo(r.x + r.w, Y); } c.stroke();
  const all = by(S.k);
- if (!all.length && cur?.k != 'ink') { c.fillStyle = dk ? '#a9a9b1' : '#5c5c63'; c.textAlign = 'center'; c.font = '15px -apple-system,Inter,sans-serif'; c.fillText(S.k == 'shared' ? 'One sheet for every PDF. Write formulas or constants here.' : 'A sheet for this PDF. Write formulas or definitions here.', r.x + r.w / 2, r.y + HEAD + 54, r.w - 30); c.fillText('To copy writing from a page, circle it with the select tool.', r.x + r.w / 2, r.y + HEAD + 80, r.w - 30); }
+ if (!all.length && cur?.k != 'ink') { c.fillStyle = dk ? '#a9a9b1' : '#5c5c63'; c.textAlign = 'center'; c.font = '15px -apple-system,Inter,sans-serif'; c.fillText(isShared(S.k) ? 'This sheet is in every PDF. Write formulas or constants here.' : 'This sheet belongs to this PDF. Write formulas or definitions here.', r.x + r.w / 2, r.y + HEAD + 54, r.w - 30); c.fillText('To copy writing from a page, circle it with the select tool.', r.x + r.w / 2, r.y + HEAD + 80, r.w - 30); }
  world(c); const t = toW(0, r.y)[1], b = toW(0, r.b)[1];
  for (const s of all) { if (!s.b) shape(s); const m = sel?.set.has(s); if (!m && (s.b[3] < t || s.b[1] > b)) continue; c.save(); if (m) c.translate(sel.dx, sel.dy); paint(c, s); c.restore(); }
  if (sel?.sheet) box_(c); c.restore();
@@ -264,7 +273,30 @@ function lay(px) { // work out where the sheet is; px is its height while it is 
  S.r = { x: (W - w) / 2, y, w, b: b + (1 - S.t) * (h + 20), room }; S.y = clamp(S.y, 0, Math.max(0, low() - 60));
  el.hidden = false; el.style.cssText = `left:${S.r.x}px;top:${y}px;width:${w}px`;
 }
-function tabs_() { for (const b of $('grab').querySelectorAll('[data-k]')) b.setAttribute('aria-pressed', b.dataset.k == S.k); $('sheetb').setAttribute('aria-expanded', S.on); $('sheetb').setAttribute('aria-pressed', S.on); draw(); }
+const ALL = '<svg viewBox="0 0 24 24"><path d="M5 4h4v16H5zM9 4h4v16H9zM14 5l4-1 3 15-4 1z"/></svg>'; // marks a sheet that is in every PDF
+function tabs_() {
+ if (!sheetName(S.k)) { S.k = 'sheet'; S.y = scrolls.sheet || 0; } const box = $('sheets'), had = box.scrollLeft; box.textContent = '';
+ for (const q of sheetList()) { const b = el('button', { ariaPressed: String(q.id == S.k) }, el('span', {}, q.name)); b.dataset.k = q.id; if (isShared(q.id)) { b.insertAdjacentHTML('afterbegin', ALL); b.setAttribute('aria-description', 'In every PDF'); } box.append(b); }
+ box.scrollLeft = had; const on = box.querySelector('[aria-pressed=true]'); if (on && box.clientWidth) { if (on.offsetLeft < box.scrollLeft) box.scrollLeft = on.offsetLeft - 20; if (on.offsetLeft + on.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = on.offsetLeft + on.offsetWidth - box.clientWidth + 20; }
+ $('sheetb').setAttribute('aria-expanded', S.on); $('sheetb').setAttribute('aria-pressed', S.on); draw();
+}
+function toTab(k) { if (k == S.k) return; if (sel?.sheet) { sel = null; showSel(); } roll = null; scrolls[S.k] = S.y; S.k = k; S.y = scrolls[k] || 0; host.saveOptions({ sheetTab: k }); tabs_(); if (S.on) lay(); }
+// Naming a sheet. A name that has been typed is kept however the panel is left; only Cancel drops it.
+let naming = null;
+function named() { const n = naming; naming = null; if (!n) return; const name = n.name.trim(); if (n.fresh) { if (!name && !n.ok) return; const q = { id: (n.shared ? 'shared:' : 'sheet:') + uid(), name: name || 'Sheet ' + (sheetList().length + 1) }; sheets.push(q); toTab(q.id); } else { let q = sheets.find(q => q.id == n.id); if (!name || name == sheetName(n.id)) return; if (!q) sheets.push(q = { id: n.id }); q.name = name; tabs_(); } save(); }
+function namePanel() {
+ const n = naming, e = $('shed'); e.textContent = ''; const f = field({ ariaLabel: 'Sheet name', id: 'shname', value: n.name, placeholder: 'Formulas, constants…', maxLength: 40, oninput: () => { n.name = f.value; } }, () => { n.ok = true; pops(); });
+ const kind = s => el('button', { ariaPressed: String(n.shared == s), onmousedown: k => { k.preventDefault(); }, onclick: () => { n.shared = s; namePanel(); $('shname').focus(); } }, s ? 'All PDFs' : 'Only this PDF');
+ e.append(el('label', {}, n.fresh ? 'Name of the new sheet' : 'Sheet name'), f, n.fresh ? el('div', { className: 'chips' }, kind(false), kind(true)) : el('p', {}, isShared(n.id) ? 'This sheet is in every PDF.' : 'This sheet is only in this PDF.'),
+  el('div', { className: 'rowf end' }, !n.fresh && n.id.includes(':') && el('button', { id: 'shdel', onclick: () => { if (!n.sure) { n.sure = true; return namePanel(); } naming = null; pops(); const q = sheets.find(q => q.id == n.id); act({ add: [], del: by(n.id).slice(), sheet: q, at: sheets.indexOf(q) }); tabs_(); lay(); toast('Sheet deleted. Undo brings it back.'); } }, n.sure ? isShared(n.id) ? 'Delete it from every PDF?' : 'Delete it and its notes?' : 'Delete'),
+   n.fresh && el('button', { onclick: () => { naming = null; pops(); } }, 'Cancel'), el('button', { className: 'go', id: 'shok', onclick: () => { n.ok = true; pops(); } }, n.fresh ? 'Create' : 'Done')));
+}
+function nameSheet(n) { pops(); naming = n; namePanel(); const e = $('shed'); e.hidden = false; e.style.top = box($('top')).bottom + 8 + 'px'; e.style.left = Math.max(10, (W - e.offsetWidth) / 2) + 'px'; $('shname').focus(); }
+function whichSheet(from, go_) { // ask where to copy to, once there is a real choice
+ const all = sheetList(); if (all.length < 3) return go_(); const e = $('which'), left = from.style.left, top = from.style.top; e.textContent = '';
+ e.append(el('p', {}, 'Copy to'), ...all.map(q => { const b = el('button', { ariaPressed: String(q.id == S.k), onclick: () => { e.hidden = true; toTab(q.id); go_(); } }, el('span', {}, q.name)); if (isShared(q.id)) b.insertAdjacentHTML('afterbegin', ALL); return b; }));
+ from.hidden = true; e.hidden = false; e.style.left = clamp(parseFloat(left), 10, Math.max(10, W - e.offsetWidth - 10)) + 'px'; e.style.top = clamp(parseFloat(top), 10, Math.max(10, H - e.offsetHeight - 10)) + 'px';
+}
 let slip = 0;
 function pull(on, from = S.t) { // slide the sheet up or away
  if (sel?.sheet) { sel = null; showSel(); } S.on = on; roll = null; layout(); tabs_(); const me = ++slip, ms = calm.matches ? 1 : 280, t0 = performance.now(), px = S.r && !on ? S.r.b - S.r.y : undefined;
@@ -469,9 +501,9 @@ async function stored(s) { // a clip that no longer needs its PDF
 }
 async function toSheet(items, b, at) { // copy onto the open data sheet, at the size it has on screen; at: height on the sheet, or the end of it
  const to = S.k, end_ = low(), z = Math.min(cam.z * SW / Math.min(W - 20, 900), (SW - 80) / (b[2] - b[0])), h = (b[3] - b[1]) * z, y = at != null ? Math.max(12, at - h / 2) : end_ ? end_ + 24 : 24, d = doc;
- try { if (to == 'shared') items = await Promise.all(items.map(stored)); } catch (e) { console.error(e); return toast('That piece could not be copied to the shared sheet.'); } if (gone || d != doc) return;
+ try { if (isShared(to)) items = await Promise.all(items.map(stored)); } catch (e) { console.error(e); return toast('That piece could not be copied to the shared sheet.'); } if (gone || d != doc || !sheetName(to)) return;
  const add = items.map(s => shape({ a: to, t: s.t, c: s.c, src: s.src, p: s.p.map((v, i) => i % 3 == 0 ? 40 + (v - b[0]) * z : i % 3 == 1 ? y + (v - b[1]) * z : v * z) }));
- act({ add, del: [] }); if (at == null) S.y = Math.max(0, y - 60); if (S.on) { lay(); draw(); } else pull(true); toast(to == 'shared' ? 'Copied to the sheet for all PDFs.' : 'Copied to the sheet for this PDF.');
+ act({ add, del: [] }); if (at == null) S.y = Math.max(0, y - 60); if (S.on) { lay(); draw(); } else pull(true); toast('Copied to “' + sheetName(to) + '”.');
 }
 function showSel() { showCrop(); if (sel?.sheet && !inS && S.r) return within(showSel); const e = $('selb'); e.hidden = !sel; if (!sel) return; $('pin').hidden = shut() || sel.sheet; $('keep').hidden = sel.sheet; $('pin').textContent = [...sel.set].every(s => s.a == 'pin') ? 'Unpin' : 'Pin across pages'; const w = e.offsetWidth, x = ((sel.b[0] + sel.b[2]) / 2 - cam.x) * cam.z + W / 2, y = (sel.b[1] - cam.y) * cam.z + H / 2 - 66; e.style.left = clamp(x - w / 2, 10, Math.max(10, W - w - 10)) + 'px'; e.style.top = clamp(y, 74, H - 140) + 'px'; }
 
@@ -558,7 +590,7 @@ function bar() {
  $('tools').innerHTML = TOOLS.map(([k, n, p]) => `<button data-t="${k}" aria-label="${n}" title="${n}" aria-pressed="${k == tool}"><svg viewBox="0 0 24 24"><path d="${p}"/></svg></button>`).join('') + '<span class="sep"></span>' + set.map((c, i) => `<button class="sw" ${off} data-c="${i}" aria-label="${c[2]}" aria-pressed="${i == col}" style="--c:${c[d]}"><i></i></button>`).join('') + '<span class="sep"></span>' + [5, 9, 14].map((s, i) => `<button class="sz" ${off} data-s="${i}" aria-label="${['Fine', 'Medium', 'Bold'][i]}" aria-pressed="${i == size}"><i style="width:${s}px;height:${s}px"></i></button>`).join('');
 }
 $('tools').onclick = e => { const b = e.target.closest('button'); if (!b) return; const { t, c, s } = b.dataset; if (t) return setTool(t); if (c) col = +c; if (s) size = +s; bar(); };
-function pops(keep) { for (const [p, b] of [['toc', 'tocb'], ['menu', 'more'], ['mk']]) if (p != keep && !$(p).hidden) { if ($(p).contains(document.activeElement)) R.focus({ preventScroll: true }); $(p).hidden = true; if (b) $(b).setAttribute('aria-expanded', false); if (p == 'mk') marked(); if (p == 'toc') commit(); } }
+function pops(keep) { for (const [p, b] of [['toc', 'tocb'], ['menu', 'more'], ['mk'], ['shed'], ['which']]) if (p != keep && !$(p).hidden) { if ($(p).contains(document.activeElement)) R.focus({ preventScroll: true }); $(p).hidden = true; if (b) $(b).setAttribute('aria-expanded', false); if (p == 'mk') marked(); if (p == 'shed') named(); if (p == 'toc') commit(); } }
 const tucked = () => !notes && ink.some(s => s.a[0] == 'p' && s.a != 'pin' && Math.abs(s.p[0]) > PW); // writing in columns that are switched off
 function toggle(p, b) { pops(p); if (p == 'menu') $('notes').textContent = tucked() ? 'Side notes (has writing)' : 'Side notes'; const s = $(p).hidden; $(p).hidden = !s; $(b).setAttribute('aria-expanded', s); if (p == 'toc') { $('toc').style.top = box($('top')).bottom + 8 + 'px'; $('toc').style.bottom = H - box($('bot')).top + 8 + 'px'; if (s) contents(); else commit(); } }
 $('tocb').onclick = () => toggle('toc', 'tocb'); $('more').onclick = () => toggle('menu', 'more');
@@ -571,9 +603,10 @@ $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
 $('views').onclick = e => { const v = e.target.dataset.v; if (v) look(v); };
 handle($('sheetb')); handle($('grab'));
 $('sheetb').onclick = e => { if (e.currentTarget.dataset.dragged || loading) return; pops(); pull(!S.on); }; $('sheetx').onclick = () => pull(false);
-$('grab').addEventListener('click', e => { const k = e.target.dataset.k; if (!k || k == S.k) return; if (sel?.sheet) { sel = null; showSel(); } roll = null; S.k = k; S.y = 0; host.saveOptions({ sheetTab: k }); tabs_(); });
-$('keep').onclick = () => { const s = [...sel.set], b = sel.b; sel = null; showSel(); toSheet(s, b); };
-$('csheet').onclick = () => { const q = crop; crop = null; showSel(); toSheet(pieces(q), q.b); };
+$('sheets').onclick = e => { const k = e.target.closest('button')?.dataset.k; if (k) { pops(); toTab(k); } };
+$('sheetadd').onclick = () => nameSheet({ fresh: true, name: '', shared: isShared(S.k) }); $('sheetedit').onclick = () => nameSheet({ id: S.k, name: sheetName(S.k) });
+$('keep').onclick = () => { const q = sel; whichSheet($('selb'), () => { sel = null; showSel(); toSheet([...q.set], q.b); }); };
+$('csheet').onclick = () => { const q = crop; whichSheet($('clipb'), () => { crop = null; showSel(); toSheet(pieces(q), q.b); }); };
 $('cdesk').onclick = () => { const [x, y] = beside(); drop_(x, y, () => { if (S.on) pull(false); view = 'desk'; layout(); buttons(); fly(deskCam()); $('selb').hidden = true; setTimeout(() => sel && showSel(), 380); }); };
 $('pagesb').onclick = () => { if (S.on) pull(false); stripOn = $('strip').hidden; layout(); look(view); };
 $('notes').onclick = () => { notes = !notes; $('notes').textContent = tucked() ? 'Side notes (has writing)' : 'Side notes'; sel = null; showSel(); opts(); look(view); };
@@ -730,7 +763,7 @@ function load(d, data, at, shared) {
  if (flip) finish(false); stop(); loading = false; book = null; doc = d; PW = d.w; PH = d.h; up = PW > PH; NW = up ? 280 : 190; R.classList.toggle('is-up', up);
  lists = data?.lists || []; marks = (data?.marks || []).filter(m => m.n <= d.n); tab = 'orig'; form = null; lastList = null;
  if (up) for (const m of marks) if (m.name == 'Page ' + (m.n - 1)) m.name = 'Slide ' + m.n; // names suggested before slides were numbered from the title
- sharedKey = JSON.stringify(shared || []); show(d, incoming(data).concat((shared || []).map(decodeStroke)), at ?? -1); tabs_(); if (shut()) { hinting = true; toast(up ? 'Tap the slide to open. Swipe up for the next ones.' : 'Tap the cover to open the book.', 9000); } else $('toast').hidden = true;
+ sheets = [...(data?.sheets || []), ...(shared?.sheets || [])].map(q => ({ ...q })); show(d, incoming(data).concat((shared?.ink || []).map(decodeStroke)), at ?? -1); sharedKey = JSON.stringify(sharedNow()); tabs_(); if (shut()) { hinting = true; toast(up ? 'Tap the slide to open. Swipe up for the next ones.' : 'Tap the cover to open the book.', 9000); } else $('toast').hidden = true;
  if (tucked() && !host.options().sideTold) { host.saveOptions({ sideTold: true }); hinting = false; toast('This PDF has writing in its side notes, which are now off. Turn them on in the ⋯ menu.', 9000); }
 }
 // Ink as saved. Version 0.1 laid slides out side by side, so its ink on them is moved to where the slides are now.
@@ -746,10 +779,11 @@ function incoming(data) {
 }
 // The notes file changed on disk, for example through sync. Unsaved work here is merged in, never dropped.
 function adopt(data) {
- if (loading || gone) return; if (cur || flip || editing || form) return void setTimeout(() => adopt(data), 700);
+ if (loading || gone) return; if (cur || flip || editing || form || naming) return void setTimeout(() => adopt(data), 700);
  const mine = dirty_, key = s => encodeStroke(s).join(), was = { v: view, c: { ...cam }, s: book ? book.at : spread, b: book?.id, k: spread }, old = full().map(s => ({ ...s, key: undefined }));
  const got = incoming(data), join = (p, q) => p.concat(q.filter(x => !p.some(y => y.id == x.id)));
- if (mine) { const have = new Set(got.map(key)); got.push(...old.filter(s => !have.has(key(s)))); } else got.push(...old.filter(s => s.a == 'shared'));
+ if (mine) { const have = new Set(got.map(key)); got.push(...old.filter(s => !have.has(key(s)))); } else got.push(...old.filter(s => isShared(s.a)));
+ const theirs = (data.sheets || []).map(q => ({ ...q })); sheets = [...(mine ? join(theirs, sheets.filter(q => !isShared(q.id))) : theirs), ...sheets.filter(q => isShared(q.id))]; tabs_();
  lists = mine ? join(data.lists, lists) : data.lists; marks = (mine ? join(data.marks, marks) : data.marks).filter(m => m.n <= root().n);
  const d = root(); book = null; doc = d; show(d, got, was.s, was.v);
  if (was.b && listOf(was.b) && inList(was.b).length) { read(was.b); spread = clamp(was.k, first(), spreads() - 1); view = was.v; after(); } cam = was.c; draw(); settle(); if (!mine) { dirty_ = false; clearTimeout(saveT); saveT = 0; }
@@ -771,10 +805,12 @@ async function open(file, name, data, at, page, shared) { // file: a PDF.js docu
   try { await walk(await pdf.getOutline(), 0); } catch {} if (!gone && out.length) { d.outline = out; if (!form) contents(); }
  }, 500);
 }
-function adoptShared(list) { // the shared sheet was changed from another PDF or device
- if (loading || gone) return; if (cur || flip || sel?.sheet) return void setTimeout(() => adoptShared(list), 700);
- const now = by('shared'), k = s => encodeStroke(s).join(), mine = JSON.stringify(now.map(encodeStroke)) != sharedKey, have = new Set(list.map(q => q.join()));
- ink = ink.filter(s => s.a != 'shared').concat(list.map(decodeStroke), mine ? now.filter(s => !have.has(k(s))) : []); undo = undo.filter(o => o.s != 'shared'); redo = redo.filter(o => o.s != 'shared'); sharedKey = JSON.stringify(list); reindex(); if (mine) save(); buttons(); draw();
+function adoptShared(data) { // the shared sheets were changed from another PDF or device
+ if (loading || gone) return; if (cur || flip || sel?.sheet || naming) return void setTimeout(() => adoptShared(data), 700);
+ const now = ink.filter(s => isShared(s.a)), k = s => encodeStroke(s).join(), mine = JSON.stringify(sharedNow()) != sharedKey, have = new Set(data.ink.map(q => q.join())), own = sheets.filter(q => isShared(q.id));
+ ink = ink.filter(s => !isShared(s.a)).concat(data.ink.map(decodeStroke), mine ? now.filter(s => !have.has(k(s))) : []);
+ sheets = sheets.filter(q => !isShared(q.id)).concat((data.sheets || []).map(q => ({ ...q })), mine ? own.filter(q => !(data.sheets || []).some(x => x.id == q.id)) : []);
+ undo = undo.filter(o => !isShared(String(o.s))); redo = redo.filter(o => !isShared(String(o.s))); sharedKey = JSON.stringify({ ink: data.ink, sheets: data.sheets || [] }); reindex(); if (mine) save(); buttons(); tabs_();
 }
 function show_page(n) { // jump straight to a PDF page, for links
  if (loading) return; n = clamp(n, 1, root().n); if (book) return leave(n); if (flip) finish(false); stop(); jump(spreadOf(n)); cam = shut() ? coverCam() : view == 'focus' ? focusCam(n) : camFor(view); hint(); buttons(); draw();

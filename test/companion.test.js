@@ -23,16 +23,20 @@ test('text outside the markers is kept', () => {
 });
 test('damaged data is refused, not treated as empty', () => {
  const t = updateCompanion('', data, 'P.pdf');
- assert.throws(() => parseCompanion(t.replace('"ink"', '"ikn"'))); assert.throws(() => parseCompanion(t.replace('%% pdf-desk:end %%', ''))); assert.throws(() => parseCompanion(t.replace('pdf-desk-data 1', 'pdf-desk-data 5')), /newer/);
+ assert.throws(() => parseCompanion(t.replace('"ink"', '"ikn"'))); assert.throws(() => parseCompanion(t.replace('%% pdf-desk:end %%', ''))); assert.throws(() => parseCompanion(t.replace('pdf-desk-data 1', 'pdf-desk-data 7')), /newer/);
  assert.throws(() => parseCompanion(t.replace(/\}\n%%/, '\n%%'))); assert.equal(parseCompanion('My own note'), null);
 });
 test('stacked slides are marked, so older versions leave the file alone', () => {
  const t = updateCompanion('', { ...data, up: true }, 'P.pdf'); assert.match(t, /pdf-desk-data 2/); assert.equal(parseCompanion(t).up, true); assert.equal(parseCompanion(updateCompanion('', data, 'P.pdf')).up, undefined);
 });
 test('the shared data sheet round trips and keeps text around it', () => {
- const ink = [['shared', 'pen', 0, '10 20 65 3 -4 60']], t = updateShared('', ink); assert.deepEqual(parseCompanion(t).ink, ink); assert.ok(updateShared('Mine\n' + t, []).startsWith('Mine\n'));
+ const ink = [['shared', 'pen', 0, '10 20 65 3 -4 60']], t = updateShared('', { ink }); assert.deepEqual(parseCompanion(t).ink, ink); assert.ok(updateShared('Mine\n' + t, { ink: [] }).startsWith('Mine\n'));
 });
 test('clips keep their source and raise the format', () => {
  const s = { a: 'd1', t: 'clip', c: 0, p: [10, 20, 0, 110, 60, 0], src: 'p3 1.5 2 100 40' }, e = encodeStroke(s), back = decodeStroke(e); assert.equal(back.src, s.src); assert.deepEqual(encodeStroke(back), e);
  for (const [up, v] of [[undefined, 3], [true, 4]]) { const t = updateCompanion('', { ...data, up, ink: [e] }, 'P.pdf'); assert.match(t, new RegExp('pdf-desk-data ' + v)); assert.equal(parseCompanion(t).up, up); assert.deepEqual(parseCompanion(t).ink, [e]); }
+});
+test('named data sheets round trip and raise the format', () => {
+ const sheets = [{ id: 'shared:x', name: 'Constants %% ]]' }], t = updateShared('', { ink: [], sheets }); assert.match(t, /pdf-desk-data 5/); assert.deepEqual(parseCompanion(t).sheets, sheets);
+ assert.match(updateCompanion('', { ...data, up: true, sheets }, 'P.pdf'), /pdf-desk-data 6/);
 });
