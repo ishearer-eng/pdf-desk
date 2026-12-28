@@ -15,7 +15,7 @@ const TEMPLATE = `<canvas id="pd-base" class="lay"></canvas><canvas id="pd-live"
 </div>
 <div id="pd-sheet" hidden><div id="pd-grab"><i></i><button data-k="sheet">This PDF</button><button data-k="shared">All PDFs</button><span></span><button id="pd-sheetx" aria-label="Close the data sheet"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div></div>
 <div id="pd-toc" class="pop" hidden></div>
-<div id="pd-menu" class="pop" hidden><button id="pd-open">Open another PDF</button><button id="pd-link">Copy link to this page</button><button id="pd-notefile">Open the notes file</button><button id="pd-notes">Notes columns</button><button id="pd-dark">Dark paper</button><button id="pd-finger">Draw with a finger</button><button id="pd-clear">Clear this desk</button></div>
+<div id="pd-menu" class="pop" hidden><button id="pd-notes">Side notes</button><button id="pd-open">Open another PDF</button><button id="pd-link">Copy link to this page</button><button id="pd-notefile">Open the notes file</button><button id="pd-dark">Dark paper</button><button id="pd-finger">Draw with a finger</button><button id="pd-clear">Clear this desk</button></div>
 <div id="pd-mk" class="pop" role="dialog" aria-label="Bookmark" hidden></div>
 <div id="pd-selb" class="pop" hidden><button id="pd-pin">Pin</button><button id="pd-keep">Save to data sheet</button><button id="pd-del">Delete</button></div>
 <div id="pd-clipb" class="pop" hidden><button id="pd-cdesk">Put on desk</button><button id="pd-csheet">Add to data sheet</button></div>
@@ -559,7 +559,8 @@ function bar() {
 }
 $('tools').onclick = e => { const b = e.target.closest('button'); if (!b) return; const { t, c, s } = b.dataset; if (t) return setTool(t); if (c) col = +c; if (s) size = +s; bar(); };
 function pops(keep) { for (const [p, b] of [['toc', 'tocb'], ['menu', 'more'], ['mk']]) if (p != keep && !$(p).hidden) { if ($(p).contains(document.activeElement)) R.focus({ preventScroll: true }); $(p).hidden = true; if (b) $(b).setAttribute('aria-expanded', false); if (p == 'mk') marked(); if (p == 'toc') commit(); } }
-function toggle(p, b) { pops(p); const s = $(p).hidden; $(p).hidden = !s; $(b).setAttribute('aria-expanded', s); if (p == 'toc') { $('toc').style.top = box($('top')).bottom + 8 + 'px'; $('toc').style.bottom = H - box($('bot')).top + 8 + 'px'; if (s) contents(); else commit(); } }
+const tucked = () => !notes && ink.some(s => s.a[0] == 'p' && s.a != 'pin' && Math.abs(s.p[0]) > PW); // writing in columns that are switched off
+function toggle(p, b) { pops(p); if (p == 'menu') $('notes').textContent = tucked() ? 'Side notes (has writing)' : 'Side notes'; const s = $(p).hidden; $(p).hidden = !s; $(b).setAttribute('aria-expanded', s); if (p == 'toc') { $('toc').style.top = box($('top')).bottom + 8 + 'px'; $('toc').style.bottom = H - box($('bot')).top + 8 + 'px'; if (s) contents(); else commit(); } }
 $('tocb').onclick = () => toggle('toc', 'tocb'); $('more').onclick = () => toggle('menu', 'more');
 $('name').onclick = $('open').onclick = () => { pops(); host.pick(); };
 const current = () => (shut() ? !book && 1 : real(here())) || 1;
@@ -575,13 +576,13 @@ $('keep').onclick = () => { const s = [...sel.set], b = sel.b; sel = null; showS
 $('csheet').onclick = () => { const q = crop; crop = null; showSel(); toSheet(pieces(q), q.b); };
 $('cdesk').onclick = () => { const [x, y] = beside(); drop_(x, y, () => { if (S.on) pull(false); view = 'desk'; layout(); buttons(); fly(deskCam()); $('selb').hidden = true; setTimeout(() => sel && showSel(), 380); }); };
 $('pagesb').onclick = () => { if (S.on) pull(false); stripOn = $('strip').hidden; layout(); look(view); };
-$('notes').onclick = () => { notes = !notes; sel = null; showSel(); opts(); look(view); };
+$('notes').onclick = () => { notes = !notes; $('notes').textContent = tucked() ? 'Side notes (has writing)' : 'Side notes'; sel = null; showSel(); opts(); look(view); };
 $('finger').onclick = () => { finger = !finger; opts(); toast(finger ? 'One finger draws. Use two fingers to move, or the hand tool to turn pages.' : 'Fingers move and turn pages. The pen draws.'); };
 $('dark').onclick = () => { const to = dark() ? 'light' : 'dark'; paper = (to == 'dark') == host.isDark() ? null : to; opts(); theme(); }; // null follows Obsidian
 $('clear').onclick = () => { pops(); const del = by('d' + spread).slice(); if (del.length) { sel = null; showSel(); act({ add: [], del }); toast('Desk cleared. Undo brings it back.'); } else toast('This desk is already empty.'); };
 $('del').onclick = () => { const del = [...sel.set]; sel = null; showSel(); act({ add: [], del }); };
 $('pin').onclick = () => { const del = [...sel.set], un = del.every(s => s.a == 'pin'), add = del.map(s => ({ ...s, a: un ? anchor(s.p[0], s.p[1]) : 'pin', key: undefined })); act({ add, del }); pick(new Set(add)); toast(un ? 'Unpinned. It now belongs to this spread.' : 'Pinned. It stays put when you turn the page.'); };
-function opts() { $('notes').setAttribute('aria-pressed', notes); $('finger').setAttribute('aria-pressed', finger); $('dark').setAttribute('aria-pressed', dark()); R.classList.toggle('is-dark', dark()); host.saveOptions({ notes, finger, paper }); }
+function opts() { $('notes').setAttribute('aria-pressed', notes); $('finger').setAttribute('aria-pressed', finger); $('dark').setAttribute('aria-pressed', dark()); R.classList.toggle('is-dark', dark()); host.saveOptions({ side: notes, finger, paper }); }
 let lastDark = null;
 function theme() { if (dark() === lastDark) return; lastDark = dark(); R.classList.toggle('is-dark', lastDark); for (const h of cache.values()) h.k.width = 0; cache.clear(); forget(); queue = queue.filter(j => (j.r?.(), false)); bar(); opts(); strip(); draw(); settle(); }
 let toastT = 0; function toast(m, ms = 3600) { $('toast').textContent = m; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, ms); }
@@ -730,6 +731,7 @@ function load(d, data, at, shared) {
  lists = data?.lists || []; marks = (data?.marks || []).filter(m => m.n <= d.n); tab = 'orig'; form = null; lastList = null;
  if (up) for (const m of marks) if (m.name == 'Page ' + (m.n - 1)) m.name = 'Slide ' + m.n; // names suggested before slides were numbered from the title
  sharedKey = JSON.stringify(shared || []); show(d, incoming(data).concat((shared || []).map(decodeStroke)), at ?? -1); tabs_(); if (shut()) { hinting = true; toast(up ? 'Tap the slide to open. Swipe up for the next ones.' : 'Tap the cover to open the book.', 9000); } else $('toast').hidden = true;
+ if (tucked() && !host.options().sideTold) { host.saveOptions({ sideTold: true }); hinting = false; toast('This PDF has writing in its side notes, which are now off. Turn them on in the ⋯ menu.', 9000); }
 }
 // Ink as saved. Version 0.1 laid slides out side by side, so its ink on them is moved to where the slides are now.
 function incoming(data) {
@@ -784,7 +786,7 @@ function destroy() {
 
 /* ---------- start ---------- */
 function size_() { const w = R.clientWidth, h = R.clientHeight; place(); if (gone || !w || !h || w == W && h == H) return; W = w; H = h; D = Math.min(devicePixelRatio || 1, 2); for (const c of [base, live]) { c.width = Math.round(W * D); c.height = Math.round(H * D); } if (cur) end(false); if (flip) finish(false); stop(); layout(); cam = camFor(view); if (sel?.sheet) sel = null; lay(); showSel(); draw(); settle(); }
-const saved = host.options(); notes = saved.notes ?? R.clientWidth > 620; finger = !!saved.finger; paper = saved.paper || null;
+const saved = host.options(); notes = !!saved.side; finger = !!saved.finger; paper = saved.paper || null;
 opts(); lastDark = dark(); bar(); size_(); toast('Opening…', 60000);
 const sizeWatch = new ResizeObserver(size_); sizeWatch.observe(R);
 function rename(name) { root().name = name; if (!book) $('name').querySelector('span').textContent = name; }

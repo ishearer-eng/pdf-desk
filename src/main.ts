@@ -5,7 +5,7 @@ import { mountDesk } from './desk.js';
 import { SHARED, companionPath, parseCompanion, updateCompanion, updateShared } from './companion.js';
 
 const VIEW = 'pdf-desk';
-interface Options { notes?: boolean; finger?: boolean; paper?: 'light' | 'dark' | null; greeted?: boolean; sheetTab?: string; sheetSize?: number; usual?: boolean /* leave PDFs to Obsidian's own viewer */ }
+interface Options { side?: boolean /* notes columns beside the pages */; sideTold?: boolean; finger?: boolean; paper?: 'light' | 'dark' | null; greeted?: boolean; sheetTab?: string; sheetSize?: number; usual?: boolean /* leave PDFs to Obsidian's own viewer */ }
 
 export default class PdfDesk extends Plugin {
  options: Options = {}; chosen = new WeakSet<WorkspaceLeaf>(); // tabs where the reader asked for Obsidian's own viewer
