@@ -23,6 +23,10 @@ PDF Desk opens PDFs in place of Obsidian's own viewer. To change that, use Setti
 
 With the clip tool, drag a box around part of a page. Then drag the piece onto the desk or the data sheet, or use the buttons beside it. Writing inside the box comes along. Drag a clip on the desk or a sheet with a finger, or with the select tool, to move it. Tap it to show its corners, and drag one to resize it. The corners also resize writing circled with the select tool.
 
+## Bookmarks in Contents
+
+The Original tab of Contents lists each bookmark under the chapter its page is in, with its colour, name and booklet. Tap one to go to that page.
+
 ## Data sheet
 
 Tap Data sheet, or drag it upwards, to pull up a sheet you can write on over any page. "This PDF" is kept with the PDF's notes. "All PDFs" is one sheet for the whole vault, kept in `PDF Desk data sheet.md`. Use + to add more sheets, each with its own name and kept either with this PDF or in every PDF; the ⋯ button renames or deletes the open one. A sheet has no edges: pinch to zoom, scroll with a finger, place things anywhere, and double-tap to return to normal size. To copy writing onto a sheet, circle it with the select tool and choose Save to data sheet.

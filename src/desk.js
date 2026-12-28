@@ -761,7 +761,11 @@ function contents() {
    !form.fresh && el('button', { id: 'ldel', onclick: () => { if (!form.sure) { form.sure = true; return contents(); } drop(l); } }, form.sure ? 'Delete it and its bookmarks?' : 'Delete'), el('button', { onclick: () => { form = null; contents(); } }, 'Cancel'), el('button', { className: 'go', id: 'lok', onclick: done }, form.fresh ? 'Create' : 'Save')));
   return;
  }
- if (tab == 'orig') { const d = root(), list = d.outline?.length ? d.outline : Array.from({ length: d.n }, (_, i) => [baseNum(i + 1) == 'Cover' ? 'Cover' : word() + baseNum(i + 1), i + 1]); for (const [t, n] of list) body.append(line(t, d.outline?.length ? baseNum(n) : '', null, () => { pops(); visit(n); })); return; }
+ if (tab == 'orig') { const d = root(), list = d.outline?.length ? d.outline : Array.from({ length: d.n }, (_, i) => [baseNum(i + 1) == 'Cover' ? 'Cover' : word() + baseNum(i + 1), i + 1]); 
+  const under = new Map(); // each bookmark is listed below the entry its page belongs to: the last one that starts on that page or before it
+  for (const m of lists.flatMap(l => inList(l.id)).sort((p, q) => p.n - q.n)) { let k = -1; list.forEach(([, n], i) => { if (n <= m.n && (k < 0 || n >= list[k][1])) k = i; }); under.set(k, [...under.get(k) || [], m]); }
+  const flags = k => { for (const m of under.get(k) || []) { const b = listOf(m.l).name, own = m.name.trim() && m.name != titleFor(m.n) && m.name != list[k]?.[0], e = line(own ? m.name : b, d.outline?.length ? baseNum(m.n) : '', m.c, () => { pops(); visit(m.n); }); e.classList.add('sub'); if (own) e.querySelector('span').append(el('em', {}, b)); body.append(e); } };
+  flags(-1); list.forEach(([t, n], k) => { body.append(line(t, d.outline?.length ? baseNum(n) : '', null, () => { pops(); visit(n); })); flags(k); }); return; }
  const own = inList(l.id), open = book?.id == l.id;
  body.append(el('div', { className: 'rowf' }, el('button', { className: 'go', id: 'read', disabled: !own.length, onclick: () => { pops(); open ? leave() : read(l.id); } }, open ? 'Back to full PDF' : 'Read as booklet'), el('button', { id: 'ledit', onclick: () => { form = { name: l.name, c: l.c }; contents(); } }, 'Edit')));
  if (!own.length) body.append(el('p', {}, 'No pages here yet. Tap the ribbon outline in the top corner of a page to add it.'));

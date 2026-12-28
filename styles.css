@@ -138,3 +138,5 @@ body:not(.is-mobile) .pdf-desk.pdf-desk #pd-bot{bottom:32px}
 .pdf-desk.pdf-desk #pd-which button{justify-content:flex-start;flex:none}
 .pdf-desk.pdf-desk #pd-which span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pdf-desk.pdf-desk #pd-which p{margin:6px 10px;font-size:14px;color:var(--dim)}
+.pdf-desk.pdf-desk .body .sub{padding-left:26px;font-size:14px}
+.pdf-desk.pdf-desk .body .sub em{display:block;font-style:normal;font-size:13px;color:var(--dim)}
