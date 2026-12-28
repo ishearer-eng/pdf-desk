@@ -193,7 +193,7 @@ function scene() {
  if (flip?.slide) return slideFrame();
  const c = B, dk = dark(), vb = [...toW(0, 0), ...toW(W, H)];
  const on = s => { if (!s.b) shape(s); return s.b[0] < vb[2] && s.b[2] > vb[0] && s.b[1] < vb[3] && s.b[3] > vb[1]; };
- const put = (list, a = 1) => { if (a <= 0) return; c.globalAlpha = a; for (const s of list) if (shown(s)) { const m = sel && sel.set.has(s) && (sel.dx || sel.dy); if (m) { c.save(); c.translate(sel.dx, sel.dy); paint(c, s); c.restore(); } else if (on(s)) paint(c, s); } c.globalAlpha = 1; };
+ const put = (list, a = 1) => { if (a <= 0) return; c.globalAlpha = a; for (const s of list) if (shown(s)) { const m = sel && sel.set.has(s) && (sel.dx || sel.dy || sel.k != 1); if (m) { c.save(); pose(c); paint(c, s); c.restore(); } else if (on(s)) paint(c, s); } c.globalAlpha = 1; };
  c.imageSmoothingQuality = 'high'; c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = dk ? '#1b1b1c' : '#dcdcda'; c.fillRect(0, 0, base.width, base.height); world(c);
  // dot grid: spacing doubles as you zoom out
  let g = 24; while (g * cam.z < 22) g *= 2; c.fillStyle = dk ? '#3a3a3d' : '#bcbcba'; const r = 1.1 / cam.z;
@@ -229,58 +229,72 @@ function scene() {
  if (sel && !sel.sheet) box_(c);
  if (crop) box_(c, crop);
 }
+// While a selection is dragged it is only drawn elsewhere (dx, dy) or larger (k, about the corner at) and changes when let go.
+function pose(c) { c.translate(sel.dx, sel.dy); if (sel.k != 1) { c.translate(...sel.at); c.scale(sel.k, sel.k); c.translate(-sel.at[0], -sel.at[1]); } }
+function boxed() { const p = sel.pad, [x, y, X, Y] = sel.b, f = (v, i) => (sel.at ? sel.at[i] + (v - sel.at[i]) * sel.k : v) + (i ? sel.dy : sel.dx); return [f(x + p, 0) - p, f(y + p, 1) - p, f(X - p, 0) + p, f(Y - p, 1) + p]; } // the box as it is drawn
+function grip(x, y) { // which part of the selection is here: a corner [i, j] of its box, true for the middle, or nothing
+ const b = sel.b, r = 22 / cam.z, w = b[2] - b[0], h = b[3] - b[1], u = (x - b[0]) / w, v = (y - b[1]) / h; if (u > .3 && u < .7 && v > .1 && v < .9 || v > .3 && v < .7 && u > .1 && u < .9) return true;
+ const i = u < .5 ? 0 : 2, j = v < .5 ? 1 : 3; return Math.hypot(x - b[i], y - b[j]) < r ? [i, j] : u > 0 && u < 1 && v > 0 && v < 1;
+}
 function box_(c, s = sel) {
  if (s == crop && (s.dx || s.dy)) { // the piece being carried off the page
   const h = cache.get(s.n), [x, y, X, Y] = s.b, f = h ? h.k.width / PW : 0; c.save(); c.translate(s.dx, s.dy); c.shadowColor = 'rgba(0,0,0,.35)'; c.shadowBlur = 14 * D; c.fillStyle = sheet(); c.fillRect(x, y, X - x, Y - y); c.shadowColor = 'transparent';
   if (f) c.drawImage(h.k, s.r[0] * f, s.r[1] * f, s.r[2] * f, s.r[3] * f, x, y, X - x, Y - y); for (const q of s.own) paint(c, q); c.restore();
  }
- { const b = s.b, dk = dark(); c.strokeStyle = dk ? '#a48bff' : '#6a45d8'; c.lineWidth = 1.5 / cam.z; c.setLineDash([6 / cam.z, 5 / cam.z]); c.strokeRect(b[0] + s.dx, b[1] + s.dy, b[2] - b[0], b[3] - b[1]); c.setLineDash([]); }
+ { const b = s == sel ? boxed() : s.b.map((v, i) => v + (i % 2 ? s.dy : s.dx)), dk = dark(); c.strokeStyle = dk ? '#a48bff' : '#6a45d8'; c.lineWidth = 1.5 / cam.z; c.setLineDash([6 / cam.z, 5 / cam.z]); c.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); c.setLineDash([]);
+  if (s == sel) for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) { c.beginPath(); c.arc(x, y, 6 / cam.z, 0, 7); c.fillStyle = dk ? '#2f2f33' : '#fff'; c.fill(); c.stroke(); } }
 }
 
 /* ---------- data sheets ---------- */
 // A sheet of paper pulled up over the desk. Its ink has the anchor "sheet" (this PDF) or "shared" (every PDF).
 // The drawing tools work on it through within(), which points the camera at the sheet for the length of one call.
-const SW = 800, HEAD = 48, S = { on: false, t: 0, k: host.options().sheetTab || 'sheet', f: host.options().sheetSize || .5, y: 0, r: null }; // SW: width in sheet units; f: share of the height; y: scroll
-let inS = false, home = null, roll = null;
+const SW = 800, HEAD = 48, S = { on: false, t: 0, k: host.options().sheetTab || 'sheet', f: host.options().sheetSize || .5, x: 0, y: 0, z: 1, r: null }; // SW: width in sheet units at zoom 1; f: share of the height; x, y: its top left corner in view; z: zoom
+let inS = false, home = null, roll = null; // roll: the fingers on the sheet, or the glide after them
+const SZ_ = () => S.r.w / SW * S.z; // screen pixels per sheet unit
 // Every PDF has the sheets "sheet" (its own) and "shared" (one for all PDFs). Further ones are "sheet:id" and "shared:id".
 // sheets holds the further ones, and either of the first two if it has been renamed.
-let sheets = []; const scrolls = {};
+let sheets = []; const scrolls = {}, TOP = { x: 0, y: 0, z: 1 }; // where each sheet was left
 const FIRST = { sheet: 'This PDF', shared: 'All PDFs' }, isSheet = a => /^(sheet|shared)(:|$)/.test(a), isShared = a => /^shared(:|$)/.test(a);
 const sheetList = () => ['sheet', 'shared'].flatMap(k => [sheets.find(q => q.id == k) || { id: k, name: FIRST[k] }, ...sheets.filter(q => q.id.startsWith(k + ':'))]), sheetName = k => sheetList().find(q => q.id == k)?.name;
 const sharedNow = () => ({ ink: ink.filter(s => isShared(s.a)).map(encodeStroke), sheets: sheets.filter(q => isShared(q.id)).map(q => ({ ...q })) });
 const overS = (x, y) => S.on && S.r && x > S.r.x && x < S.r.x + S.r.w && y > S.r.y && y < S.r.b;
 function within(f) {
- if (inS) return f(); const r = S.r, z = r.w / SW; home = cam; inS = true; cam = { z, x: (W / 2 - r.x) / z, y: S.y + (H / 2 - r.y - HEAD) / z };
+ if (inS) return f(); const r = S.r, z = SZ_(); home = cam; inS = true; cam = { z, x: S.x + (W / 2 - r.x) / z, y: S.y + (H / 2 - r.y - HEAD) / z };
  try { return f(); } finally { cam = home; inS = false; }
 }
 function frame() { const c = cam; if (inS) cam = home; scene(); cam = c; if (S.t && S.r) within(sheetTo); }
 function sheetTo() {
- const c = B, r = S.r, dk = dark(), z = r.w / SW; c.setTransform(D, 0, 0, D, 0, 0); c.save();
+ const c = B, r = S.r, dk = dark(), z = SZ_(); c.setTransform(D, 0, 0, D, 0, 0); c.save();
  for (const [o, a] of [[14, .04], [8, .06], [3, .09]]) { c.fillStyle = `rgba(0,0,0,${a * (dk ? 2 : 1)})`; c.beginPath(); c.roundRect(r.x - o, r.y - o / 2, r.w + 2 * o, r.b - r.y + o, 16); c.fill(); }
  c.beginPath(); c.roundRect(r.x, r.y, r.w, r.b - r.y, 14); c.fillStyle = dk ? '#2f2f33' : '#fffef8'; c.fill(); c.clip();
  c.beginPath(); c.rect(r.x, r.y + HEAD, r.w, r.b - r.y - HEAD); c.clip();
- c.strokeStyle = dk ? '#424248' : '#dfe3ec'; c.lineWidth = 1; c.beginPath(); for (let y = 32 - S.y % 32; r.y + HEAD + y * z < r.b; y += 32) { const Y = Math.round(r.y + HEAD + y * z) + .5; c.moveTo(r.x, Y); c.lineTo(r.x + r.w, Y); } c.stroke();
+ c.strokeStyle = dk ? '#424248' : '#dfe3ec'; c.lineWidth = 1; c.beginPath(); for (let y = Math.ceil((S.y + 1) / 32) * 32; r.y + HEAD + (y - S.y) * z < r.b; y += 32) { const Y = Math.round(r.y + HEAD + (y - S.y) * z) + .5; c.moveTo(r.x, Y); c.lineTo(r.x + r.w, Y); } c.stroke();
  const all = by(S.k);
  if (!all.length && cur?.k != 'ink') { c.fillStyle = dk ? '#a9a9b1' : '#5c5c63'; c.textAlign = 'center'; c.font = '15px -apple-system,Inter,sans-serif'; c.fillText(isShared(S.k) ? 'This sheet is in every PDF. Write formulas or constants here.' : 'This sheet belongs to this PDF. Write formulas or definitions here.', r.x + r.w / 2, r.y + HEAD + 54, r.w - 30); c.fillText('To copy writing from a page, circle it with the select tool.', r.x + r.w / 2, r.y + HEAD + 80, r.w - 30); }
  world(c); const t = toW(0, r.y)[1], b = toW(0, r.b)[1];
- for (const s of all) { if (!s.b) shape(s); const m = sel?.set.has(s); if (!m && (s.b[3] < t || s.b[1] > b)) continue; c.save(); if (m) c.translate(sel.dx, sel.dy); paint(c, s); c.restore(); }
+ for (const s of all) { if (!s.b) shape(s); const m = sel?.set.has(s); if (!m && (s.b[3] < t || s.b[1] > b)) continue; c.save(); if (m) pose(c); paint(c, s); c.restore(); }
  if (sel?.sheet) box_(c); c.restore();
 }
 const low = () => { let y = 0; for (const s of by(S.k)) { if (!s.b) shape(s); y = Math.max(y, s.b[3]); } return y; }; // where the writing ends
+// The sheet has no edges: whatever is put beside or above it widens how far it scrolls. With nothing there and no zoom it only scrolls up and down.
+function clampS() {
+ let l = 0, t = 0, R = SW, b = 0; for (const s of by(S.k)) { if (!s.b) shape(s); if (s.b[0] < 0) l = Math.min(l, s.b[0] - 20); if (s.b[1] < 0) t = Math.min(t, s.b[1] - 20); if (s.b[2] > SW) R = Math.max(R, s.b[2] + 20); b = Math.max(b, s.b[3]); }
+ const see = SW / S.z, tall = (S.r?.room || 0) * SW / (S.r?.w || SW); S.x = clamp(S.x, Math.min(l, R - see), Math.max(l, R - see)); S.y = clamp(S.y, t, Math.max(t, b - 60 / S.z, tall * (1 - 1 / S.z)));
+}
 function lay(px) { // work out where the sheet is; px is its height while it is being dragged
  const el = $('sheet'); if (!S.t) { el.hidden = true; S.r = null; return; }
  const b = box($('bot')).top - 8, room = Math.max(160, b - box($('top')).bottom - 8), h = px ?? clamp(S.f, .25, 1) * room, w = Math.min(W - 20, 900), y = b - h + (1 - S.t) * (h + 20);
- S.r = { x: (W - w) / 2, y, w, b: b + (1 - S.t) * (h + 20), room }; S.y = clamp(S.y, 0, Math.max(0, low() - 60));
+ S.r = { x: (W - w) / 2, y, w, b: b + (1 - S.t) * (h + 20), room }; clampS();
  el.hidden = false; el.style.cssText = `left:${S.r.x}px;top:${y}px;width:${w}px`;
 }
 const ALL = '<svg viewBox="0 0 24 24"><path d="M5 4h4v16H5zM9 4h4v16H9zM14 5l4-1 3 15-4 1z"/></svg>'; // marks a sheet that is in every PDF
 function tabs_() {
- if (!sheetName(S.k)) { S.k = 'sheet'; S.y = scrolls.sheet || 0; } const box = $('sheets'), had = box.scrollLeft; box.textContent = '';
+ if (!sheetName(S.k)) { S.k = 'sheet'; Object.assign(S, scrolls.sheet || TOP); } const box = $('sheets'), had = box.scrollLeft; box.textContent = '';
  for (const q of sheetList()) { const b = el('button', { ariaPressed: String(q.id == S.k) }, el('span', {}, q.name)); b.dataset.k = q.id; if (isShared(q.id)) { b.insertAdjacentHTML('afterbegin', ALL); b.setAttribute('aria-description', 'In every PDF'); } box.append(b); }
  box.scrollLeft = had; const on = box.querySelector('[aria-pressed=true]'); if (on && box.clientWidth) { if (on.offsetLeft < box.scrollLeft) box.scrollLeft = on.offsetLeft - 20; if (on.offsetLeft + on.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = on.offsetLeft + on.offsetWidth - box.clientWidth + 20; }
  $('sheetb').setAttribute('aria-expanded', S.on); $('sheetb').setAttribute('aria-pressed', S.on); draw();
 }
-function toTab(k) { if (k == S.k) return; if (sel?.sheet) { sel = null; showSel(); } roll = null; scrolls[S.k] = S.y; S.k = k; S.y = scrolls[k] || 0; host.saveOptions({ sheetTab: k }); tabs_(); if (S.on) lay(); }
+function toTab(k) { if (k == S.k) return; if (sel?.sheet) { sel = null; showSel(); } roll = null; scrolls[S.k] = { x: S.x, y: S.y, z: S.z }; S.k = k; Object.assign(S, scrolls[k] || TOP); host.saveOptions({ sheetTab: k }); tabs_(); if (S.on) lay(); }
 // Naming a sheet. A name that has been typed is kept however the panel is left; only Cancel drops it.
 let naming = null;
 function named() { const n = naming; naming = null; if (!n) return; const name = n.name.trim(); if (n.fresh) { if (!name && !n.ok) return; const q = { id: (n.shared ? 'shared:' : 'sheet:') + uid(), name: name || 'Sheet ' + (sheetList().length + 1) }; sheets.push(q); toTab(q.id); } else { let q = sheets.find(q => q.id == n.id); if (!name || name == sheetName(n.id)) return; if (!q) sheets.push(q = { id: n.id }); q.name = name; tabs_(); } save(); }
@@ -302,7 +316,8 @@ function pull(on, from = S.t) { // slide the sheet up or away
  if (sel?.sheet) { sel = null; showSel(); } S.on = on; roll = null; layout(); tabs_(); const me = ++slip, ms = calm.matches ? 1 : 280, t0 = performance.now(), px = S.r && !on ? S.r.b - S.r.y : undefined;
  const f = n => { if (me != slip || gone) return; const u = clamp((n - t0) / ms, 0, 1); S.t = from + ((on ? 1 : 0) - from) * (1 - (1 - u) ** 3); lay(on ? undefined : px); draw(); if (u < 1) requestAnimationFrame(f); }; requestAnimationFrame(f);
 }
-function scrollS(d) { S.y = clamp(S.y + d, 0, Math.max(0, low() - 60)); if (sel?.sheet) showSel(); draw(); }
+function scrollS(dx, dy) { S.x += dx / SZ_(); S.y += dy / SZ_(); clampS(); if (sel?.sheet && !cur) showSel(); draw(); }
+function zoomS(f, x, y) { const q = S.r, z = SZ_(), a = S.x + (x - q.x) / z, b = S.y + (y - q.y - HEAD) / z; S.z = clamp(S.z * f, .3, 6); S.x = a - (x - q.x) / SZ_(); S.y = b - (y - q.y - HEAD) / SZ_(); scrollS(0, 0); }
 function handle(el, tap) { // drag up to pull the sheet out or resize it, down to put it away
  let s = null;
  el.addEventListener('pointerdown', e => { if (loading || e.target.closest('#pd-grab button')) return; place(); s = { y: Y_(e), id: e.pointerId, h: S.on ? S.r.b - S.r.y : 0, on: S.on }; try { el.setPointerCapture(e.pointerId); } catch {} });
@@ -441,11 +456,14 @@ function rubAt(x, y) {
 }
 function lasso() { wipe(); world(L); L.strokeStyle = dark() ? '#a48bff' : '#6a45d8'; L.lineWidth = 1.6 / cam.z; L.setLineDash([6 / cam.z, 5 / cam.z]); L.beginPath(); for (let i = 0; i < cur.p.length; i += 2) L.lineTo(cur.p[i], cur.p[i + 1]); L.stroke(); L.setLineDash([]); dirty = [0, 0, live.width, live.height]; }
 const inside = (x, y, p) => { let r = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if (p[i + 1] > y != p[j + 1] > y && x < (p[j] - p[i]) * (y - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) r = !r; return r; };
+let was = null; // the tool in use before a finger tapped a clip; it comes back when the clip is let go of
 function start(e) {
  stop(); pops(); if (flip) finish(flip.auto ?? false); if (!inS && shut() && !onCover(X_(e), Y_(e))) return; hint();
  const [x, y] = toW(X_(e), Y_(e));
  if (sel && !!sel.sheet != inS) { sel = null; showSel(); draw(); }
- if (sel) { const b = sel.b; if (tool == 'lasso' && x > b[0] && x < b[2] && y > b[1] && y < b[3]) { cur = { id: e.pointerId, k: 'move', x, y }; $('selb').hidden = true; cur.sheet = inS; return; } sel = null; showSel(); draw(); }
+ let back = false; if (sel) { const h = tool == 'lasso' && grip(x, y); if (h) { cur = { id: e.pointerId, k: h.length ? 'size' : 'move', x, y, cx: X_(e), cy: Y_(e), sheet: inS };
+   if (h.length) { const b = sel.b, p = sel.pad, c = i => b[i] + (i < 2 ? p : -p); sel.at = [c(2 - h[0]), c(4 - h[1])]; cur.to = [c(h[0]), c(h[1])]; } $('selb').hidden = true; return; }
+  back = !!was; sel = null; showSel(); if (was) setTool(was); draw(); }
  if (tool == 'clip' && !inS) {
   if (crop && x > crop.b[0] && x < crop.b[2] && y > crop.b[1] && y < crop.b[3]) { cur = { id: e.pointerId, k: 'carry', x, y }; $('clipb').hidden = true; }
   else { crop = null; showCrop(); draw(); cur = { id: e.pointerId, k: 'crop', p: [x, y, x, y] }; }
@@ -453,7 +471,7 @@ function start(e) {
  else if (tool == 'erase') { cur = { id: e.pointerId, k: 'erase', del: [] }; rub(e); }
  else if (tool == 'lasso' || tool == 'clip') cur = { id: e.pointerId, k: 'lasso', p: [x, y] };
  else { cur = { id: e.pointerId, k: 'ink', a: anchor(x, y), t: tool, c: col, p: [] }; add(e); showLive(e); }
- cur.cx = X_(e); cur.cy = Y_(e); cur.sheet = inS; clearTimeout(quiet); R.classList.add('writing');
+ cur.back = back; cur.cx = X_(e); cur.cy = Y_(e); cur.sheet = inS; clearTimeout(quiet); R.classList.add('writing');
 }
 function move(e) {
  if (Math.hypot(X_(e) - cur.cx, Y_(e) - cur.cy) > 6) cur.far = true;
@@ -462,22 +480,32 @@ function move(e) {
  else if (cur.k == 'erase') ev.forEach(rub);
  else if (cur.k == 'crop') { const [x, y] = toW(X_(e), Y_(e)); cur.p[2] = x; cur.p[3] = y; wipe(); world(L); const p = cur.p; L.fillStyle = dark() ? 'rgba(164,139,255,.2)' : 'rgba(106,69,216,.12)'; L.strokeStyle = dark() ? '#a48bff' : '#6a45d8'; L.lineWidth = 1.6 / cam.z; L.beginPath(); L.rect(p[0], p[1], p[2] - p[0], p[3] - p[1]); L.fill(); L.stroke(); dirty = [0, 0, live.width, live.height]; }
  else if (cur.k == 'carry') { const [x, y] = toW(X_(e), Y_(e)); crop.dx = x - cur.x; crop.dy = y - cur.y; cur.ex = X_(e); cur.ey = Y_(e); draw(); }
- else if (cur.k == 'move') { const [x, y] = toW(X_(e), Y_(e)); sel.dx = x - cur.x; sel.dy = y - cur.y; draw(); }
+ else if (cur.k == 'move') { const [x, y] = toW(X_(e), Y_(e)); sel.dx = x - cur.x; sel.dy = y - cur.y;
+  if (inS) { const q = S.r, z = cam.z, m = 30 / z, b = sel.b, R = S.x + q.w / z, l = S.y + (q.b - q.y - HEAD) / z; sel.dx = clamp(sel.dx, S.x + m - b[2], R - m - b[0]); sel.dy = clamp(sel.dy, S.y + m - b[3], l - m - b[1]); } draw(); } // part of it stays in sight
+ else if (cur.k == 'size') { const [x, y] = toW(X_(e), Y_(e)), [a, b] = sel.at, u = cur.to[0] - a, v = cur.to[1] - b, big = Math.max(Math.abs(u), Math.abs(v), .01); sel.k = clamp(1 + ((x - cur.x) * u + (y - cur.y) * v) / (u * u + v * v || 1), Math.min(1, 24 / cam.z / big), Math.max(1, 5000 / big)); draw(); }
  else { for (const q of ev) cur.p.push(...toW(X_(q), Y_(q))); lasso(); }
 }
 function end(cancel) {
  if (cur?.sheet && !inS) return within(() => end(cancel)); const c = cur; cur = null; if (!c) return;
- if (!inS && !c.far && !cancel && c.k != 'move' && !c.del?.length) { const n = corner(c.cx, c.cy); if (n) { wipe(); R.classList.remove('writing'); pump(); return mark1(n, c.cx); } }
- if (!inS && shut() && !c.far && !cancel && c.k != 'move' && !c.del?.length) { wipe(); R.classList.remove('writing'); pump(); go(0); return; }
- if (c.k == 'ink') { if (!cancel) { const s = shape({ a: c.a, t: c.t, c: c.c, p: c.p }); act({ add: [s], del: [] }); due = false; frame(); } wipe(); }
+ if (!inS && !c.far && !cancel && c.k != 'move' && c.k != 'size' && !c.del?.length) { const n = corner(c.cx, c.cy); if (n) { wipe(); R.classList.remove('writing'); pump(); return mark1(n, c.cx); } }
+ if (!inS && shut() && !c.far && !cancel && c.k != 'move' && c.k != 'size' && !c.del?.length) { wipe(); R.classList.remove('writing'); pump(); go(0); return; }
+ if (c.k == 'ink') { if (!cancel && (c.far || !c.back)) { /* a tap that only let go of a clip leaves no dot */ const s = shape({ a: c.a, t: c.t, c: c.c, p: c.p }); act({ add: [s], del: [] }); due = false; frame(); } wipe(); }
  if (c.k == 'erase' && c.del.length) act({ add: [], del: c.del }, true);
  if (c.k == 'crop') { wipe(); if (!cancel && c.far) cropped(c.p); }
- if (c.k == 'carry') { const { dx, dy } = crop; if (cancel || !c.far) { crop.dx = crop.dy = 0; showCrop(); draw(); } else if (overS(c.ex, c.ey)) { crop.dx = crop.dy = 0; const y = within(() => toW(c.ex, c.ey)[1]); toSheet(pieces(crop), crop.b, y); crop = null; showCrop(); draw(); } else drop_(dx, dy); }
- if (c.k == 'lasso') { wipe(); const set = new Set(visible().filter(s => { if (s.src) return inside((s.p[0] + s.p[3]) / 2, (s.p[1] + s.p[4]) / 2, c.p); let k = 0; for (let i = 0; i < s.p.length; i += 3) k += inside(s.p[i], s.p[i + 1], c.p); return k > s.p.length / 6; })); if (!set.size && !c.far) { const [x, y] = c.p, hit = visible().filter(s => s.src && x > s.p[0] && x < s.p[3] && y > s.p[1] && y < s.p[4]).pop(); if (hit) { if (!hit.b) shape(hit); const b = hit.b; set.add(hit); for (const s of visible()) { if (s.src || s.a != hit.a) continue; if (!s.b) shape(s); const u = (s.b[0] + s.b[2]) / 2, v = (s.b[1] + s.b[3]) / 2; if (u > b[0] && u < b[2] && v > b[1] && v < b[3]) set.add(s); } } } /* a clip comes with the writing on it */ pick(set); }
+ if (c.k == 'carry') { const { dx, dy } = crop; if (cancel || !c.far) { crop.dx = crop.dy = 0; showCrop(); draw(); } else if (overS(c.ex, c.ey)) { crop.dx = crop.dy = 0; const b = crop.b, X = ((b[0] + b[2]) / 2 + dx - cam.x) * cam.z + W / 2, Y = ((b[1] + b[3]) / 2 + dy - cam.y) * cam.z + H / 2, at = within(() => toW(X, Y)); toSheet(pieces(crop), b, at); crop = null; showCrop(); draw(); } else drop_(dx, dy); }
+ if (c.k == 'lasso') { wipe(); const set = new Set(visible().filter(s => { if (s.src) return inside((s.p[0] + s.p[3]) / 2, (s.p[1] + s.p[4]) / 2, c.p); let k = 0; for (let i = 0; i < s.p.length; i += 3) k += inside(s.p[i], s.p[i + 1], c.p); return k > s.p.length / 6; })); pick(!set.size && !c.far ? clipAt(...c.p) : set); }
+ if (c.k == 'size') { const { k, at: [x, y] } = sel; sel.k = 1; if (cancel || Math.abs(k - 1) < .005) { showSel(); draw(); } else { const del = [...sel.set], add = del.map(s => { const p = s.p.map((v, i) => i % 3 == 0 ? x + (v - x) * k : i % 3 == 1 ? y + (v - y) * k : v * k); return shape({ a: /^p\d/.test(s.a) ? anchor(p[0], p[1]) : s.a, t: s.t, c: s.c, p, src: s.src }); }), w = was; sel = null; act({ add, del }); pick(new Set(add)); was = w; } }
  if (c.k == 'move') { const { dx, dy } = sel; if (cancel || !dx && !dy) { sel.dx = sel.dy = 0; showSel(); draw(); } else { const add = [...sel.set].map(s => { const p = s.p.map((v, i) => i % 3 == 0 ? v + dx : i % 3 == 1 ? v + dy : v); return shape({ a: s.a == 'pin' ? 'pin' : anchor(p[0], p[1]), t: s.t, c: s.c, p, src: s.src }); }), del = [...sel.set]; sel = null; act({ add, del }); pick(new Set(add)); } }
  quiet = setTimeout(() => R.classList.remove('writing'), 900); pump(); settle();
 }
-function pick(set) { if (!inS && set.size && S.r && [...set].every(s => isSheet(s.a))) return within(() => pick(set)); sel = null; if (set.size) { let b = [1e9, 1e9, -1e9, -1e9]; for (const s of set) b = [Math.min(b[0], s.b[0]), Math.min(b[1], s.b[1]), Math.max(b[2], s.b[2]), Math.max(b[3], s.b[3])]; const k = 8 / cam.z; sel = { set, b: [b[0] - k, b[1] - k, b[2] + k, b[3] + k], dx: 0, dy: 0, sheet: [...set].every(s => isSheet(s.a)) }; } showSel(); draw(); }
+function clipAt(x, y) { // the clip here, with the writing on it
+ const set = new Set(), hit = visible().filter(s => s.src && x > s.p[0] && x < s.p[3] && y > s.p[1] && y < s.p[4]).pop(); if (!hit) return set; if (!hit.b) shape(hit); const b = hit.b; set.add(hit);
+ for (const s of visible()) { if (s.src || s.a != hit.a) continue; if (!s.b) shape(s); const u = (s.b[0] + s.b[2]) / 2, v = (s.b[1] + s.b[3]) / 2; if (u > b[0] && u < b[2] && v > b[1] && v < b[3]) set.add(s); } return set;
+}
+function touched(x, y) { // a finger tapped here: take hold of a clip whatever the tool, or let go of it
+ return (overS(x, y) ? within : f => f())(() => { const at = toW(x, y); if (sel && !!sel.sheet == inS && grip(...at)) return true; const set = clipAt(...at), t = was || tool; if (set.size) { setTool('lasso'); if (t != 'lasso') was = t; pick(set); return true; } if (sel) { if (was) setTool(was); else { sel = null; showSel(); draw(); } return true; } return false; });
+}
+function pick(set) { if (!inS && set.size && S.r && [...set].every(s => isSheet(s.a))) return within(() => pick(set)); sel = null; if (set.size) { let b = [1e9, 1e9, -1e9, -1e9]; for (const s of set) b = [Math.min(b[0], s.b[0]), Math.min(b[1], s.b[1]), Math.max(b[2], s.b[2]), Math.max(b[3], s.b[3])]; const k = 8 / cam.z; sel = { set, b: [b[0] - k, b[1] - k, b[2] + k, b[3] + k], dx: 0, dy: 0, k: 1, pad: k, sheet: [...set].every(s => isSheet(s.a)) }; } showSel(); draw(); }
 function cropped(p) { // turn the box that was drawn into a piece of the page it started on
  const [px, py] = [p[0], p[1]], first = !shut() && first_(px, py), n = shut() ? 1 : pagesOf(spread)[first ? 0 : 1], src = n <= doc.n && real(n), [ox_, oy_] = org(first);
  const x0 = clamp(Math.min(p[0], p[2]) - ox_, 0, PW), x1 = clamp(Math.max(p[0], p[2]) - ox_, 0, PW), y0 = clamp(Math.min(p[1], p[3]) - oy_, 0, PH), y1 = clamp(Math.max(p[1], p[3]) - oy_, 0, PH);
@@ -499,15 +527,18 @@ function beside() { // the nearest free place on the desk, level with the piece
 async function stored(s) { // a clip that no longer needs its PDF
  if (!s.src || s.src.startsWith('data:')) return s; const q = part(s.src), k = await root().render(q.n, Math.min(3, 1400 / Math.max(q.w, q.h)), q), png = k.toDataURL('image/png'), jpg = k.toDataURL('image/jpeg', .86); k.width = 0; return { ...s, src: png.length < jpg.length ? png : jpg };
 }
-async function toSheet(items, b, at) { // copy onto the open data sheet, at the size it has on screen; at: height on the sheet, or the end of it
- const to = S.k, end_ = low(), z = Math.min(cam.z * SW / Math.min(W - 20, 900), (SW - 80) / (b[2] - b[0])), h = (b[3] - b[1]) * z, y = at != null ? Math.max(12, at - h / 2) : end_ ? end_ + 24 : 24, d = doc;
+async function toSheet(items, b, at) { // copy onto the open data sheet, at the size it has on screen; at: where its middle goes on the sheet, or else after the rest
+ const to = S.k, end_ = low(), z = Math.min(cam.z * SW / Math.min(W - 20, 900) / (at ? S.z : 1), (SW - 80) / (b[2] - b[0]) / (at ? Math.min(1, S.z) : 1)), h = (b[3] - b[1]) * z, x = at ? at[0] - (b[2] - b[0]) * z / 2 : 40, y = at ? at[1] - h / 2 : end_ ? end_ + 24 : 24, d = doc;
  try { if (isShared(to)) items = await Promise.all(items.map(stored)); } catch (e) { console.error(e); return toast('That piece could not be copied to the shared sheet.'); } if (gone || d != doc || !sheetName(to)) return;
- const add = items.map(s => shape({ a: to, t: s.t, c: s.c, src: s.src, p: s.p.map((v, i) => i % 3 == 0 ? 40 + (v - b[0]) * z : i % 3 == 1 ? y + (v - b[1]) * z : v * z) }));
- act({ add, del: [] }); if (at == null) S.y = Math.max(0, y - 60); if (S.on) { lay(); draw(); } else pull(true); toast('Copied to “' + sheetName(to) + '”.');
+ const add = items.map(s => shape({ a: to, t: s.t, c: s.c, src: s.src, p: s.p.map((v, i) => i % 3 == 0 ? x + (v - b[0]) * z : i % 3 == 1 ? y + (v - b[1]) * z : v * z) }));
+ act({ add, del: [] }); if (!at) { S.z = Math.min(1, S.z); S.x = 0; S.y = Math.max(0, y - 60); } if (S.on) { lay(); draw(); } else pull(true); toast('Copied to “' + sheetName(to) + '”.');
 }
-function showSel() { showCrop(); if (sel?.sheet && !inS && S.r) return within(showSel); const e = $('selb'); e.hidden = !sel; if (!sel) return; $('pin').hidden = shut() || sel.sheet; $('keep').hidden = sel.sheet; $('pin').textContent = [...sel.set].every(s => s.a == 'pin') ? 'Unpin' : 'Pin across pages'; const w = e.offsetWidth, x = ((sel.b[0] + sel.b[2]) / 2 - cam.x) * cam.z + W / 2, y = (sel.b[1] - cam.y) * cam.z + H / 2 - 66; e.style.left = clamp(x - w / 2, 10, Math.max(10, W - w - 10)) + 'px'; e.style.top = clamp(y, 74, H - 140) + 'px'; }
+function showSel() { showCrop(); if (sel?.sheet && !inS && S.r) return within(showSel); const e = $('selb'); e.hidden = !sel; if (!sel) return; $('pin').hidden = shut() || sel.sheet; $('keep').hidden = sel.sheet; $('pin').textContent = [...sel.set].every(s => s.a == 'pin') ? 'Unpin' : 'Pin across pages'; const w = e.offsetWidth, x = ((sel.b[0] + sel.b[2]) / 2 - cam.x) * cam.z + W / 2, y = (sel.b[1] - cam.y) * cam.z + H / 2 - 70, under = (sel.b[3] - cam.y) * cam.z + H / 2 + 18; e.style.left = clamp(x - w / 2, 10, Math.max(10, W - w - 10)) + 'px'; e.style.top = clamp(y < 74 ? under : y, 74, H - 140) + 'px'; }
 
 /* ---------- fingers and mouse ---------- */
+let tapS = null; // the last tap on the sheet, to notice a double tap
+function rollOn(e) { if (!roll?.p) roll = { p: new Map(), n: 0, vx: 0, vy: 0, t0: performance.now() }; if (roll.p.size > 1) return; roll.p.set(e.pointerId, { x: X_(e), y: Y_(e) }); roll.n = Math.max(roll.n, roll.p.size); roll.t = performance.now(); }
+const held = e => tool == 'lasso' && !!sel && !!sel.sheet == overS(X_(e), Y_(e)) && !roll?.p && (sel.sheet ? within : f => f())(() => !!grip(...toW(X_(e), Y_(e)))); // is this on the selection? Then a finger moves it too
 const begin_ = e => overS(X_(e), Y_(e)) ? within(() => start(e)) : start(e);
 const pts = new Map(); let g = null, tap = null, space = false, vel = 0;
 const onBook = (x, y) => { const [a, b] = toW(x, y); return up ? a > 0 && a < PW && Math.abs(b) < PH : Math.abs(a) < PW && b > 0 && b < PH; };
@@ -519,20 +550,21 @@ function regrip() { const a = [...pts.values()]; g = a.length > 1 ? { m: 'pinch'
 function release(ok) { if (g?.m == 'turn' && flip) { const v = g.v * -flip.dir; run(ok && (flip.t > (flip.slide ? .2 : .4) || v > .35)); } else if (g?.m == 'slide') { const go = ok && Math.abs(g.l - g.l0) > 50 && (g.l < g.l0) == !g.s; fly(focusCam(pagesOf(spread)[go ? 1 - g.s : g.s])); } }
 base.addEventListener('pointerdown', e => {
  e.preventDefault(); place(); R.focus({ preventScroll: true }); if (loading) return; try { base.setPointerCapture(e.pointerId); } catch {}
- if (e.pointerType == 'pen') { seenPen = performance.now(); if (pts.size) { release(false); pts.clear(); g = null; } if (tool != 'hand') { if (!cur) begin_(e); return; } }
+ if (e.pointerType == 'pen') { seenPen = performance.now(); if (pts.size) { release(false); pts.clear(); g = null; } roll = null; if (cur?.touch) end(true); if (tool != 'hand' || held(e)) { if (!cur) begin_(e); return; } }
  else if (e.pointerType == 'touch') {
   if (cur && !cur.touch || performance.now() - seenPen < 350) return; // palm
-  if (cur) { const f = cur.first, c = cur; if (c.k == 'erase' || c.k == 'move') return; end(true); if (c.sheet) { roll = { id: e.pointerId, y: Y_(e) }; return; } pts.set(f.pointerId, { x: X_(f), y: Y_(f) }); }
-  else if (finger && tool != 'hand' && !pts.size) { begin_(e); if (cur) { cur.touch = true; cur.first = e; } return; }
+  if (cur) { const f = cur.first, c = cur; if (c.k == 'erase' || c.k == 'move' || c.k == 'size') return; end(true); if (c.sheet) { roll = null; rollOn(f); rollOn(e); return; } pts.set(f.pointerId, { x: X_(f), y: Y_(f) }); }
+  else if ((finger && tool != 'hand' && !roll?.p || held(e)) && !pts.size) { begin_(e); if (cur) { cur.touch = true; cur.first = e; } return; }
  } else if (e.button == 0 && tool != 'hand' && !space) { if (!cur) begin_(e); return; }
- if (overS(X_(e), Y_(e)) && !pts.size) { pops(); roll = { id: e.pointerId, y: Y_(e), v: 0, t: performance.now() }; return; }
+ if (!pts.size && (roll?.p || overS(X_(e), Y_(e)))) { pops(); rollOn(e); return; }
  pops(); if (flip && g?.m != 'turn') return; if (g?.m == 'turn') return;
  stop(); vel = 0; pts.set(e.pointerId, { x: X_(e), y: Y_(e) }); regrip();
 });
 base.addEventListener('pointermove', e => {
  if (e.pointerType == 'pen') seenPen = performance.now();
  if (cur?.id == e.pointerId) { if (cur.touch) cur.first = e; return cur.sheet ? within(() => move(e)) : move(e); }
- if (roll?.id == e.pointerId) { const y = Y_(e), n = performance.now(), d = (roll.y - y) * SW / S.r.w; roll.v = (roll.v || 0) * .5 + d / Math.max(1, n - roll.t || 16) * .5; roll.y = y; roll.t = n; return scrollS(d); }
+ const f = roll?.p?.get(e.pointerId); if (f) { const n = performance.now(), mid = () => { const [a, b] = roll.p.values(); return b ? [(a.x + b.x) / 2, (a.y + b.y) / 2, Math.hypot(a.x - b.x, a.y - b.y) || 1] : [a.x, a.y, 0]; };
+  if (!roll.go) { if (roll.n < 2 && Math.hypot(X_(e) - f.x, Y_(e) - f.y) < 7) return; roll.go = true; } const [x, y, d] = mid(); f.x = X_(e); f.y = Y_(e); const [X, Y, d2] = mid(), k = Math.max(1, n - roll.t); roll.vx = roll.vx * .5 + (x - X) / k * .5; roll.vy = roll.vy * .5 + (y - Y) / k * .5; roll.t = n; scrollS(x - X, y - Y); if (d) zoomS(d2 / d, X, Y); return; }
  const p = pts.get(e.pointerId); if (!p || !g) return; p.x = X_(e); p.y = Y_(e);
  if (g.m == 'pinch') { const a = [...pts.values()], d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), x = (a[0].x + a[1].x) / 2, y = (a[0].y + a[1].y) / 2; cam.x -= (x - g.x) / cam.z; cam.y -= (y - g.y) / cam.z; zoom(d / (g.d || 1), x, y); Object.assign(g, { d, x, y }); showSel(); return; }
  const X = p.x - g.x0, Y = p.y - g.y0, P = up ? Y : X, Q = up ? X : Y;
@@ -557,11 +589,16 @@ base.addEventListener('pointermove', e => {
 function lifted(e) {
  if (e.pointerType == 'pen') seenPen = performance.now();
  if (cur?.id == e.pointerId) return end(e.type == 'pointercancel');
- if (roll?.id == e.pointerId) { const q = roll; roll = null; if (calm.matches || performance.now() - q.t > 80) return; let l = performance.now(); roll = { v: q.v }; const me = roll, f = n => { if (roll != me || !S.on) return; const d = Math.min(40, n - l); l = n; me.v *= Math.pow(.996, d); scrollS(me.v * d); if (Math.abs(me.v) > .02) requestAnimationFrame(f); }; requestAnimationFrame(f); return; }
+ if (roll?.p?.delete(e.pointerId)) { // one finger scrolls and glides, two zoom, a tap picks up a clip
+  const q = roll; if (q.p.size) return; roll = null; if (e.type == 'pointercancel') return; const now = performance.now();
+  if (q.n > 1) { if (Math.abs(S.z - 1) < .06) zoomS(1 / S.z, S.r.x, S.r.y + HEAD); return; }
+  if (!q.go) { const x = X_(e), y = Y_(e); if (now - q.t0 > 350) return; if (tapS && now - tapS.t < 330 && Math.hypot(tapS.x - x, tapS.y - y) < 30) { tapS = null; if (S.z != 1) zoomS(1 / S.z, x, y); return; } if (!touched(x, y)) tapS = { t: now, x, y }; return; }
+  if (calm.matches || now - q.t > 80) return; let l = now; const me = roll = { vx: q.vx, vy: q.vy }, f = n => { if (roll != me || !S.on) return; const d = Math.min(40, n - l), k = Math.pow(.996, d); l = n; me.vx *= k; me.vy *= k; scrollS(me.vx * d, me.vy * d); if (Math.hypot(me.vx, me.vy) > .02) requestAnimationFrame(f); else roll = null; }; requestAnimationFrame(f); return; }
  if (!pts.delete(e.pointerId)) return; const m = g?.m, ok = e.type != 'pointercancel';
  if (m == 'turn' || m == 'slide') { release(ok); g = null; pts.clear(); return; }
  if (!m && ok) { const n = corner(X_(e), Y_(e)); if (n) { g = null; pts.clear(); tap = null; hint(); return mark1(n, X_(e)); } }
  if (!m && ok && shut()) { g = null; pts.clear(); if (!flip && onCover(X_(e), Y_(e))) { hint(); go(0); } return; }
+ if (!m && ok && g && performance.now() - g.t0 < 350 && touched(X_(e), Y_(e))) { g = null; pts.clear(); tap = null; return; }
  if (!m && ok) { const n = performance.now(); if (tap && n - tap.t < 330 && Math.hypot(tap.x - X_(e), tap.y - Y_(e)) < 30) { tap = null; const [x, y] = toW(X_(e), Y_(e)); if (view == 'focus') look('spread'); else if (onBook(X_(e), Y_(e))) look('focus', pagesOf(spread)[first_(x, y) || pagesOf(spread)[1] > doc.n ? 0 : 1]); else look(view == 'desk' ? 'spread' : 'desk'); } else tap = { t: n, x: X_(e), y: Y_(e) }; }
  if (m == 'pinch') infer(); g = pts.size ? g : null; if (g) regrip();
  if (m == 'pan' && !pts.size) { if (performance.now() - (e.timeStamp || 0) < 1e9 && Math.abs(vel) > .15 && !calm.matches) { const me = anim = {}; let l = performance.now(); const f = n => { if (anim != me) return; const d = Math.min(40, n - l); l = n; cam.y -= vel * d / cam.z; vel *= Math.pow(.996, d); hold(); draw(); showSel(); if (Math.abs(vel) > .02) requestAnimationFrame(f); else { anim = null; settle(); } }; requestAnimationFrame(f); } hold(); draw(); settle(); }
@@ -572,7 +609,7 @@ for (const t of ['touchstart', 'touchmove']) base.addEventListener(t, e => e.pre
 for (const t of ['gesturestart', 'gesturechange', 'contextmenu']) R.addEventListener(t, e => e.preventDefault());
 for (const t of ['touchstart', 'touchmove', 'touchend']) R.addEventListener(t, e => e.stopPropagation(), { passive: true }); // otherwise a page swipe opens Obsidian's sidebar
 let wheelT = 0;
-base.addEventListener('wheel', e => { e.preventDefault(); place(); if (flip || cur || loading) return; if (overS(X_(e), Y_(e))) return scrollS(e.deltaY * SW / S.r.w); if (e.ctrlKey || e.metaKey) zoom(Math.exp(-e.deltaY * .01), X_(e), Y_(e)); else { stop(); cam.x += e.deltaX / cam.z; cam.y += e.deltaY / cam.z; draw(); settle(); } showSel(); clearTimeout(wheelT); wheelT = setTimeout(infer, 180); }, { passive: false });
+base.addEventListener('wheel', e => { e.preventDefault(); place(); if (flip || cur || loading) return; if (overS(X_(e), Y_(e))) return e.ctrlKey || e.metaKey ? zoomS(Math.exp(-e.deltaY * .01), X_(e), Y_(e)) : scrollS(e.deltaX, e.deltaY); if (e.ctrlKey || e.metaKey) zoom(Math.exp(-e.deltaY * .01), X_(e), Y_(e)); else { stop(); cam.x += e.deltaX / cam.z; cam.y += e.deltaY / cam.z; draw(); settle(); } showSel(); clearTimeout(wheelT); wheelT = setTimeout(infer, 180); }, { passive: false });
 R.addEventListener('keydown', e => {
  if (e.target.tagName == 'INPUT') { if (e.key == 'Escape') pops(); return; }
  const k = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && k == 'z') { e.preventDefault(); e.stopPropagation(); return e.shiftKey ? history(redo, undo, false) : history(undo, redo, true); }
@@ -584,7 +621,7 @@ R.addEventListener('keyup', e => { if (e.key == ' ') space = false; });
 
 /* ---------- controls ---------- */
 const TOOLS = [['pen', 'Pen', 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3'], ['hi', 'Highlighter', 'M9 15 6 12l8-8 6 6-8 8zM9 15l-3 3M4 21h9'], ['erase', 'Eraser', 'M8 19 3 14 13 4l7 7-8 8zM8 9l7 7M8 19h12'], ['lasso', 'Select', 'M12 4c5 0 9 2.5 9 6s-4 6-9 6-9-2.5-9-6 4-6 9-6zM7 15c-2 2 1 3 0 6'], ['clip', 'Clip part of a page', 'M7 2v15h15M2 7h15v15'], ['hand', 'Hand: drag to move or turn pages', 'M8 12V6a1.5 1.5 0 0 1 3 0v5V4.500a1.5 1.5 0 0 1 3 0V11V6a1.5 1.5 0 0 1 3 0v8c0 4-2 7-6 7-3 0-4-1-7-7 1-2 3-1 4 1']];
-function setTool(t) { tool = t; if (crop) { crop = null; showCrop(); draw(); } if (sel) { sel = null; showSel(); draw(); } bar(); }
+function setTool(t) { tool = t; was = null; if (crop) { crop = null; showCrop(); draw(); } if (sel) { sel = null; showSel(); draw(); } bar(); }
 function bar() {
  const set = tool == 'hi' ? HI : INK, d = dark() ? 1 : 0, off = tool == 'pen' || tool == 'hi' ? '' : 'disabled';
  $('tools').innerHTML = TOOLS.map(([k, n, p]) => `<button data-t="${k}" aria-label="${n}" title="${n}" aria-pressed="${k == tool}"><svg viewBox="0 0 24 24"><path d="${p}"/></svg></button>`).join('') + '<span class="sep"></span>' + set.map((c, i) => `<button class="sw" ${off} data-c="${i}" aria-label="${c[2]}" aria-pressed="${i == col}" style="--c:${c[d]}"><i></i></button>`).join('') + '<span class="sep"></span>' + [5, 9, 14].map((s, i) => `<button class="sz" ${off} data-s="${i}" aria-label="${['Fine', 'Medium', 'Bold'][i]}" aria-pressed="${i == size}"><i style="width:${s}px;height:${s}px"></i></button>`).join('');
