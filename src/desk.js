@@ -199,7 +199,7 @@ function scene() {
  const put = (list, a = 1) => { if (a <= 0) return; c.globalAlpha = a; for (const s of list) if (shown(s)) { const m = sel && sel.set.has(s) && (sel.dx || sel.dy || sel.k != 1); if (m) { c.save(); pose(c); paint(c, s); c.restore(); } else if (on(s)) paint(c, s); } c.globalAlpha = 1; };
  c.imageSmoothingQuality = 'high'; c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = dk ? '#1b1b1c' : '#dcdcda'; c.fillRect(0, 0, base.width, base.height); world(c);
  // dot grid: spacing doubles as you zoom out
- let g = 24; while (g * cam.z < 22) g *= 2; c.fillStyle = dk ? '#3a3a3d' : '#bcbcba'; const r = 1.1 / cam.z;
+ let g = 24; for (let i = 0; i < 12 && g * cam.z < 22; i++) g *= 2; c.fillStyle = dk ? '#3a3a3d' : '#bcbcba'; const r = 1.1 / cam.z;
  c.beginPath(); for (let x = Math.ceil(vb[0] / g) * g; x < vb[2]; x += g) for (let y = Math.ceil(vb[1] / g) * g; y < vb[3]; y += g) c.rect(x - r, y - r, 2 * r, 2 * r); c.fill();
  if (loading) return;
  // how far the book is open: notes, pinned scrap and the left half fade in with it
@@ -495,18 +495,19 @@ function step(d) {
 /* ---------- camera ---------- */
 const mix = (a, b, t) => { const z = Math.exp(Math.log(a.z) + (Math.log(b.z) - Math.log(a.z)) * t), k = Math.abs(b.z - a.z) < 1e-3 ? t : (1 / a.z - 1 / z) / (1 / a.z - 1 / b.z); cam.x = a.x + (b.x - a.x) * k; cam.y = a.y + (b.y - a.y) * k; cam.z = z; };
 const area = v => { const t = box($('top')).bottom + 12, b = box($('bot')); return [t, v == 'focus' ? H - 8 : b.top - 14]; };
-function fit(x0, y0, x1, y1, v) { const [t, b] = area(v), z = Math.min((W - 28) / (x1 - x0), Math.max(80, b - t) / (y1 - y0)); return { z, x: (x0 + x1) / 2, y: (y0 + y1) / 2 - ((t + b) / 2 - H / 2) / z }; }
+function fit(x0, y0, x1, y1, v) { // a pane can be only a few pixels wide while it opens, so the zoom must never reach zero
+ const [t, b] = area(v), z = Math.min(Math.max(40, W - 28) / (x1 - x0), Math.max(80, b - t) / (y1 - y0)); return { z, x: (x0 + x1) / 2, y: (y0 + y1) / 2 - ((t + b) / 2 - H / 2) / z }; }
 const spreadCam = () => { const e = notes ? PW + G + NW : PW + 6; return up ? fit(-6, -PH, e, PH, 'spread') : fit(-e, 0, e, PH, 'spread'); };
 const coverCam = () => fit(-10, 0, PW + 10, PH, 'spread');
 function deskCam(at = spread) { let b = up ? [-PW * .9, -PH * 1.7, PW * 2.2, PH * 1.7] : [-PW * 2.3, -PH * .75, PW * 2.3, PH * 1.75]; if (G2?.doc) { const q = rectG(); b = [Math.min(b[0], q[0] - 30), Math.min(b[1], q[1] - 70), Math.max(b[2], q[2] + 30), Math.max(b[3], q[3] + 30)]; } for (const s of [...by('d' + at), ...by('pin')]) { if (!s.b) shape(s); b = [Math.min(b[0], s.b[0] - 40), Math.min(b[1], s.b[1] - 40), Math.max(b[2], s.b[2] + 40), Math.max(b[3], s.b[3] + 40)]; } return fit(...b, 'desk'); }
 function focusCam(n) {
  if (up) { // the whole slide, as large as it goes. Its notes column peeks in from the right; drag sideways to reach it.
-  const [t] = area('focus'), b = box($('bot')).top - 10, all = PW + (notes ? G + NW : 0), z = Math.min((W - 16) / (PW + (notes ? G + 26 : 0)), Math.max(80, b - t) / PH), see = (W - 16) / z;
+  const [t] = area('focus'), b = box($('bot')).top - 10, all = PW + (notes ? G + NW : 0), z = Math.min(Math.max(40, W - 16) / (PW + (notes ? G + 26 : 0)), Math.max(80, b - t) / PH), see = (W - 16) / z;
   return { z, x: (see < all ? see : all) / 2, y: (isLeft(n) && !(covered() && n == 1) ? -PH : PH) / 2 - ((t + b) / 2 - H / 2) / z };
  }
  const left = isLeft(n), col = notes && W > 620, trim = col ? 0 : PW * .075; // no notes column: use the page margins for bigger text
  const x0 = left ? (col ? -PW - G - NW : -PW + trim) : trim, x1 = left ? -trim : (col ? PW + G + NW : PW - trim);
- const [t, b] = area('focus'), z = (W - (col ? 24 : 0)) / (x1 - x0), tall = PH * z > b - t; return { z, x: (x0 + x1) / 2, y: tall ? (H / 2 - t) / z : PH / 2 - ((t + b) / 2 - H / 2) / z };
+ const [t, b] = area('focus'), z = Math.max(40, W - (col ? 24 : 0)) / (x1 - x0), tall = PH * z > b - t; return { z, x: (x0 + x1) / 2, y: tall ? (H / 2 - t) / z : PH / 2 - ((t + b) / 2 - H / 2) / z };
 }
 const camFor = v => shut() ? coverCam() : v == 'desk' ? deskCam() : v == 'spread' ? spreadCam() : focusCam(here());
 const stop = () => { anim = null; };
