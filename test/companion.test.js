@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { companionPath, decodeStroke, encodeStroke, parseCompanion, updateCompanion, updateShared } from '../src/companion.js';
+import { companionPath, decodeStroke, encodeStroke, parseCompanion, patchCompanion, updateCompanion, updateShared } from '../src/companion.js';
 
 const data = { lists: [{ id: 'a', name: 'Exam [prep] 100%% sure', c: 1 }], marks: [{ id: 'm2', n: 8, name: 'Free fall', c: 1, l: 'a' }, { id: 'm1', n: 1, name: 'Start | here', c: 2, l: 'a' }], ink: [['p2', 'pen', 0, '10 20 65 3 -4 60'], ['d0', 'hi', 1, '-5 5 700']], titles: { 8: '7', 1: 'Cover' } };
 const strip = ({ titles, ...d }) => d;
@@ -39,4 +39,10 @@ test('clips keep their source and raise the format', () => {
 test('named data sheets round trip and raise the format', () => {
  const sheets = [{ id: 'shared:x', name: 'Constants %% ]]' }], t = updateShared('', { ink: [], sheets }); assert.match(t, /pdf-desk-data 5/); assert.deepEqual(parseCompanion(t).sheets, sheets);
  assert.match(updateCompanion('', { ...data, up: true, sheets }, 'P.pdf'), /pdf-desk-data 6/);
+});
+test('patching another PDF changes only its strokes', () => {
+ const d = { ink: [['p2', 'pen', 0, '1 1 1'], ['d1', 'pen', 0, '2 2 2'], ['p2', 'pen', 0, '1 1 1']], lists: [{ id: 'a', name: 'L', c: 0 }], marks: [{ id: 'm', n: 3, name: 'N', c: 0, l: 'a' }], sheets: [{ id: 'sheet:x', name: 'S' }], guest: { path: 'X.pdf', x: 1, y: 2, k: 1, s: 0 } };
+ const text = 'Mine\n\n' + updateCompanion('', d, 'P.pdf'), out = patchCompanion(text, { add: [['p3', 'pen', 1, '9 9 9']], del: [['p2', 'pen', 0, '1 1 1']], n: 5 }, 'P.pdf'), got = parseCompanion(out);
+ assert.match(out, /^Mine/); assert.match(out, /page 2\)/); assert.deepEqual(got, { ...d, ink: [d.ink[1], d.ink[2], ['p3', 'pen', 1, '9 9 9']] });
+ assert.throws(() => patchCompanion(text.replace(/pdf-desk-data \d/, 'pdf-desk-data 9'), { add: [], del: [] }, 'P.pdf'));
 });

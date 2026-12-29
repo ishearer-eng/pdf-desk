@@ -140,3 +140,14 @@ body:not(.is-mobile) .pdf-desk.pdf-desk #pd-bot{bottom:32px}
 .pdf-desk.pdf-desk #pd-which p{margin:6px 10px;font-size:14px;color:var(--dim)}
 .pdf-desk.pdf-desk .body .sub{padding-left:26px;font-size:14px}
 .pdf-desk.pdf-desk .body .sub em{display:block;font-style:normal;font-size:13px;color:var(--dim)}
+.pdf-desk.pdf-desk #pd-gbar{position:absolute;display:flex;align-items:center;background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:2px;box-shadow:0 4px 16px #0003;max-width:calc(100cqw - 16px)}
+.pdf-desk.pdf-desk #pd-gbar[hidden],.pdf-desk.pdf-desk #pd-gsize[hidden]{display:none}
+.pdf-desk.pdf-desk #pd-gbar button{min-width:38px;height:38px;padding:0 6px}
+.pdf-desk.pdf-desk #pd-gname{touch-action:none;cursor:grab;min-width:0}
+.pdf-desk.pdf-desk #pd-gname span{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pdf-desk.pdf-desk #pd-gbar svg{width:17px;height:17px}
+.pdf-desk.pdf-desk #pd-gpg{white-space:nowrap;font-size:14px;color:var(--dim)}
+.pdf-desk.pdf-desk #pd-gsize{position:absolute;width:28px;height:28px;touch-action:none;cursor:nwse-resize}
+.pdf-desk.pdf-desk #pd-gsize::before{content:"";position:absolute;inset:-9px}
+.pdf-desk.pdf-desk #pd-gsize::after{content:"";position:absolute;inset:7px;border-radius:50%;background:var(--bar);border:2px solid var(--acc)}
+.pdf-desk-hide-notes .nav-file:has(> .nav-file-title[data-path$=".desk.md"]),.pdf-desk-hide-notes .nav-file:has(> .nav-file-title[data-path="PDF Desk data sheet.md"]){display:none}
