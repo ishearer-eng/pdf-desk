@@ -61,11 +61,10 @@ export function merge(base, mine, theirs) {
  const { guest: _, ...rest } = mine; return { ...rest, lists: by('lists'), marks: by('marks'), sheets: by('sheets'), ink: kept.concat(add), ...(guest && { guest }) };
 }
 
-// Add and remove single strokes, leaving everything else in the notes as it is. Used for a PDF that lies on another one's desk.
-export function patchCompanion(text, { add, del, up, n }, pdfPath) {
- const data = (text && parseCompanion(text)) || { ink: [], lists: [], marks: [], up }, out = del.map(s => s.join()), ink = data.ink.filter(s => { const i = out.indexOf(s.join()); if (i < 0) return true; out.splice(i, 1); return false; });
- const no = p => n > 1 ? p == 1 ? 'Cover' : up ? p : p - 1 : p;
- return updateCompanion(text, { ...data, ink: ink.concat(add), titles: Object.fromEntries(data.marks.map(m => [m.n, String(no(m.n))])) }, pdfPath);
+// Bring over what was changed on another PDF's desk (from was to now), leaving everything else in these notes as it is.
+export function patchCompanion(text, { now, was, up, n }, pdfPath) {
+ const old = text && parseCompanion(text), data = old ? merge(was, { ...now, up }, old) : { ...now, up }, no = p => n > 1 ? p == 1 ? 'Cover' : up ? p : p - 1 : p;
+ return updateCompanion(text, { ...data, titles: Object.fromEntries(data.marks.map(m => [m.n, String(no(m.n))])) }, pdfPath);
 }
 
 // The data sheet every PDF shares is kept in one note of its own, in the same format.

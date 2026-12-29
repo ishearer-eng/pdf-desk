@@ -164,7 +164,7 @@ class DeskView extends FileView {
  // Writing on the second book goes into that book's own notes.
  private async patch(pdf: string, change: any) {
   const { vault } = this.app, path = companionPath(pdf), old = vault.getAbstractFileByPath(path);
-  try { if (old instanceof TFile) await vault.process(old, text => patchCompanion(text, change, pdf)); else if (change.add.length) await vault.create(path, patchCompanion('', change, pdf)); }
+  try { if (old instanceof TFile) await vault.process(old, text => patchCompanion(text, change, pdf)); else if (change.now.ink.length || change.now.sheets.length) await vault.create(path, patchCompanion('', change, pdf)); }
   catch (e) { console.error(e); new Notice(`Your latest changes to ${pdf} were not saved. ${(e as Error).message}.`, 10000); }
  }
 

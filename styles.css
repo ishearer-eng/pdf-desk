@@ -151,3 +151,6 @@ body:not(.is-mobile) .pdf-desk.pdf-desk #pd-bot{bottom:32px}
 .pdf-desk.pdf-desk #pd-gsize::before{content:"";position:absolute;inset:-9px}
 .pdf-desk.pdf-desk #pd-gsize::after{content:"";position:absolute;inset:7px;border-radius:50%;background:var(--bar);border:2px solid var(--acc)}
 .pdf-desk-hide-notes .nav-file:has(> .nav-file-title[data-path$=".desk.md"]),.pdf-desk-hide-notes .nav-file:has(> .nav-file-title[data-path="PDF Desk data sheet.md"]){display:none}
+.pdf-desk.pdf-desk #pd-sheets .next{margin-left:9px;overflow:visible;position:relative}
+.pdf-desk.pdf-desk #pd-sheets .next::before{content:"";position:absolute;left:-7px;top:9px;bottom:9px;width:1px;background:var(--line)}
+.pdf-desk.pdf-desk #pd-shed .chips button span{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

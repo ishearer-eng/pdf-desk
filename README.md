@@ -31,6 +31,8 @@ The Original tab of Contents lists each bookmark under the chapter its page is i
 
 Choose Put a second PDF on the desk in the ⋯ menu. Drag its bar to move it and its corner to resize it, and swipe its pages to turn them. Writing on its pages is saved in that PDF's own notes. Clips from it are kept as pictures.
 
+While two PDFs are open, the data sheet has tabs for both: each PDF's sheets carry its name, and the second book's have a small book beside them. What you write there is kept with that PDF.
+
 ## Data sheet
 
 Tap Data sheet, or drag it upwards, to pull up a sheet you can write on over any page. "This PDF" is kept with the PDF's notes. "All PDFs" is one sheet for the whole vault, kept in `PDF Desk data sheet.md`. Use + to add more sheets, each with its own name and kept either with this PDF or in every PDF; the ⋯ button renames or deletes the open one. A sheet has no edges: pinch to zoom, scroll with a finger, place things anywhere, and double-tap to return to normal size. To copy writing onto a sheet, circle it with the select tool and choose Save to data sheet.

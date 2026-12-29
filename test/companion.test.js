@@ -42,9 +42,9 @@ test('named data sheets round trip and raise the format', () => {
 });
 test('patching another PDF changes only its strokes', () => {
  const d = { ink: [['p2', 'pen', 0, '1 1 1'], ['d1', 'pen', 0, '2 2 2'], ['p2', 'pen', 0, '1 1 1']], lists: [{ id: 'a', name: 'L', c: 0 }], marks: [{ id: 'm', n: 3, name: 'N', c: 0, l: 'a' }], sheets: [{ id: 'sheet:x', name: 'S' }], guest: { path: 'X.pdf', x: 1, y: 2, k: 1, s: 0 } };
- const text = 'Mine\n\n' + updateCompanion('', d, 'P.pdf'), out = patchCompanion(text, { add: [['p3', 'pen', 1, '9 9 9']], del: [['p2', 'pen', 0, '1 1 1']], n: 5 }, 'P.pdf'), got = parseCompanion(out);
- assert.match(out, /^Mine/); assert.match(out, /page 2\)/); assert.deepEqual(got, { ...d, ink: [d.ink[1], d.ink[2], ['p3', 'pen', 1, '9 9 9']] });
- assert.throws(() => patchCompanion(text.replace(/pdf-desk-data \d/, 'pdf-desk-data 9'), { add: [], del: [] }, 'P.pdf'));
+ const text = 'Mine\n\n' + updateCompanion('', d, 'P.pdf'), out = patchCompanion(text, { was: { ink: [d.ink[0], d.ink[2]], lists: [], marks: [], sheets: d.sheets }, now: { ink: [d.ink[2], ['p3', 'pen', 1, '9 9 9']], lists: [], marks: [], sheets: [{ id: 'sheet:x', name: 'T' }, { id: 'sheet:z', name: 'Z' }] }, n: 5 }, 'P.pdf'), got = parseCompanion(out);
+ assert.match(out, /^Mine/); assert.match(out, /page 2\)/); assert.deepEqual(got, { ...d, sheets: [{ id: 'sheet:x', name: 'T' }, { id: 'sheet:z', name: 'Z' }], ink: [d.ink[1], d.ink[2], ['p3', 'pen', 1, '9 9 9']] });
+ assert.throws(() => patchCompanion(text.replace(/pdf-desk-data \d/, 'pdf-desk-data 9'), { was: null, now: { ink: [], lists: [], marks: [], sheets: [] } }, 'P.pdf'));
 });
 test('a save keeps what others wrote', () => {
  const S = n => ['p1', 'pen', 0, n + ' 1 1'], L = (id, name = id) => ({ id, name }), D = (ink, lists, marks = [], sheets = []) => ({ ink, lists, marks, sheets });
