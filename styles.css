@@ -115,10 +115,10 @@ body:not(.is-mobile) .pdf-desk.pdf-desk #pd-bot{bottom:32px}
 }
 /* data sheet: the paper is drawn on the canvas, this is only its top edge */
 .pdf-desk.pdf-desk #pd-sheet{position:absolute;pointer-events:none}
-.pdf-desk.pdf-desk #pd-grab{height:48px;display:flex;align-items:center;gap:4px;padding:0 6px;pointer-events:auto;touch-action:none;cursor:grab;border-bottom:1px solid var(--line);position:relative}
+.pdf-desk.pdf-desk #pd-grab{height:56px;padding-top:10px!important;display:flex;align-items:center;gap:4px;padding:0 6px;pointer-events:auto;touch-action:none;cursor:grab;border-bottom:1px solid var(--line);position:relative}
 .pdf-desk.pdf-desk #pd-grab span{flex:1}
-.pdf-desk.pdf-desk #pd-grab>i{position:absolute;left:50%;top:6px;width:44px;height:5px;margin-left:-22px;border-radius:3px;background:var(--dim);opacity:.6}
-.pdf-desk.pdf-desk #pd-grab button{height:36px}
+.pdf-desk.pdf-desk #pd-grab>i{position:absolute;left:50%;top:4px;width:44px;height:5px;margin-left:-22px;border-radius:3px;background:var(--dim);opacity:.6}
+.pdf-desk.pdf-desk #pd-grab button{height:42px}
 .pdf-desk.pdf-desk #pd-sheetb{touch-action:none}
 @container pdfdesk (max-width:430px){
 .pdf-desk.pdf-desk .tools button{min-width:28px}
@@ -132,7 +132,7 @@ body:not(.is-mobile) .pdf-desk.pdf-desk #pd-bot{bottom:32px}
 .pdf-desk.pdf-desk #pd-sheets svg,.pdf-desk.pdf-desk #pd-which svg{width:15px;height:15px}
 .pdf-desk.pdf-desk #pd-grab span{min-width:0}
 .pdf-desk.pdf-desk #pd-grab>span{min-width:44px}
-.pdf-desk.pdf-desk #pd-grab>button{padding:0;min-width:40px;flex:none}
+.pdf-desk.pdf-desk #pd-grab>button{padding:0;min-width:42px;flex:none}
 .pdf-desk.pdf-desk #pd-shed{width:320px;padding:12px;max-width:calc(100cqw - 20px)}
 .pdf-desk.pdf-desk #pd-which{display:flex;flex-direction:column;max-width:260px;max-height:60cqh;overflow-y:auto}
 .pdf-desk.pdf-desk #pd-which button{justify-content:flex-start;flex:none}
@@ -141,8 +141,7 @@ body:not(.is-mobile) .pdf-desk.pdf-desk #pd-bot{bottom:32px}
 .pdf-desk.pdf-desk .body .sub{padding-left:26px;font-size:14px}
 .pdf-desk.pdf-desk .body .sub em{display:block;font-style:normal;font-size:13px;color:var(--dim)}
 .pdf-desk.pdf-desk #pd-gbar{position:absolute;display:flex;align-items:center;background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:2px;box-shadow:0 4px 16px #0003;max-width:calc(100cqw - 16px)}
-.pdf-desk.pdf-desk #pd-gbar[hidden],.pdf-desk.pdf-desk #pd-gsize[hidden]{display:none}
-.pdf-desk.pdf-desk #pd-gbar button{min-width:38px;height:38px;padding:0 6px}
+.pdf-desk.pdf-desk #pd-gbar button{min-width:44px;height:44px;padding:0 6px}
 .pdf-desk.pdf-desk #pd-gname{touch-action:none;cursor:grab;min-width:0}
 .pdf-desk.pdf-desk #pd-gname span{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pdf-desk.pdf-desk #pd-gbar svg{width:17px;height:17px}
@@ -153,4 +152,5 @@ body:not(.is-mobile) .pdf-desk.pdf-desk #pd-bot{bottom:32px}
 .pdf-desk-hide-notes .nav-file:has(> .nav-file-title[data-path$=".desk.md"]),.pdf-desk-hide-notes .nav-file:has(> .nav-file-title[data-path="PDF Desk data sheet.md"]){display:none}
 .pdf-desk.pdf-desk #pd-sheets .next{margin-left:9px;overflow:visible;position:relative}
 .pdf-desk.pdf-desk #pd-sheets .next::before{content:"";position:absolute;left:-7px;top:9px;bottom:9px;width:1px;background:var(--line)}
+.pdf-desk.pdf-desk #pd-shed .chips{margin-top:8px}
 .pdf-desk.pdf-desk #pd-shed .chips button span{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

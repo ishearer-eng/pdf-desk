@@ -26,6 +26,11 @@ export function parseCompanion(text) {
  return { ink: d.ink, lists: d.lists, marks: d.marks, ...(d.sheets?.length && { sheets: d.sheets }), ...(d.guest?.path && { guest: d.guest }), ...(+m[1] % 2 == 0 && { up: true }) };
 }
 
+/** Is this a notes file with nothing in it, neither yours nor the plugin's? */
+export function isBlank(text) {
+ const d = parseCompanion(text); return !!d && !d.ink.length && !d.lists.length && !d.marks.length && !d.sheets?.length && !d.guest && /^(Notes for \[\[[^\n]*\]\]\.)?$/.test(text.replace(BLOCK, '').trim());
+}
+
 const plain = s => s.replace(/[\[\]|#^\n\r]/g, ' ').replace(/%%/g, '%').replace(/\s+/g, ' ').trim() || 'Untitled';
 export function renderBlock(data, pdfPath) {
  const parts = data.lists.map(l => [l, data.marks.filter(m => m.l == l.id).sort((p, q) => p.n - q.n)]).filter(([, m]) => m.length)

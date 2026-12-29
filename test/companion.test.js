@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { companionPath, decodeStroke, encodeStroke, parseCompanion, merge, patchCompanion, updateCompanion, updateShared } from '../src/companion.js';
+import { companionPath, decodeStroke, encodeStroke, parseCompanion, isBlank, merge, patchCompanion, updateCompanion, updateShared } from '../src/companion.js';
 
 const data = { lists: [{ id: 'a', name: 'Exam [prep] 100%% sure', c: 1 }], marks: [{ id: 'm2', n: 8, name: 'Free fall', c: 1, l: 'a' }, { id: 'm1', n: 1, name: 'Start | here', c: 2, l: 'a' }], ink: [['p2', 'pen', 0, '10 20 65 3 -4 60'], ['d0', 'hi', 1, '-5 5 700']], titles: { 8: '7', 1: 'Cover' } };
 const strip = ({ titles, ...d }) => d;
@@ -55,4 +55,8 @@ test('a save keeps what others wrote', () => {
  assert.deepEqual(merge(base, base, D([S(9)], [], [], [])), D([S(9), S(1), S(2), S(2)], base.lists, base.marks, base.sheets)); // started afresh elsewhere
  assert.deepEqual(merge(D([S(1)], [], [], [L('s')]), D([S(1)], [], [], [L('s')]), D([S(9)], [])), D([S(9), S(1)], [], [], [L('s')]));
  assert.deepEqual(merge(base, base, D([S(1)], [L('a')])), D([S(1)], [L('a')])); // deleted elsewhere
+});
+test('only a notes file with nothing in it counts as blank', () => {
+ const none = { ink: [], lists: [], marks: [] }; assert.ok(isBlank(updateCompanion('', none, 'A (1).pdf')));
+ assert.ok(!isBlank('Mine\n\n' + updateCompanion('', none, 'A.pdf'))); assert.ok(!isBlank(updateCompanion('', { ...none, lists: [{ id: 'a', name: 'L' }] }, 'A.pdf'))); assert.ok(!isBlank('')); assert.ok(!isBlank('Notes for [[A.pdf]].'));
 });

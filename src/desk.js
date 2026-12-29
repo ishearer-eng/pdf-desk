@@ -15,7 +15,7 @@ const TEMPLATE = `<canvas id="pd-base" class="lay"></canvas><canvas id="pd-live"
 </div>
 <div id="pd-sheet" hidden><div id="pd-grab"><i></i><div id="pd-sheets"></div><button id="pd-sheetadd" aria-label="New data sheet"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><span></span><button id="pd-sheetedit" aria-label="Rename or delete this sheet"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button><button id="pd-sheetx" aria-label="Close the data sheet"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div></div>
 <div id="pd-toc" class="pop" hidden></div>
-<div id="pd-menu" class="pop" hidden><button id="pd-notes">Side notes</button><button id="pd-second">Put a second PDF on the desk</button><button id="pd-open">Open another PDF</button><button id="pd-link">Copy link to this page</button><button id="pd-notefile">Open the notes file</button><button id="pd-dark">Dark paper</button><button id="pd-finger">Draw with a finger</button><button id="pd-clear">Clear this desk</button></div>
+<div id="pd-menu" class="pop" hidden><button id="pd-notes">Side notes</button><button id="pd-second">Put a second PDF on the desk</button><button id="pd-link">Copy link to this page</button><button id="pd-notefile">Open the notes file</button><button id="pd-dark">Dark paper</button><button id="pd-finger">Draw with a finger</button><button id="pd-clear">Clear this desk</button></div>
 <div id="pd-mk" class="pop" role="dialog" aria-label="Bookmark" hidden></div>
 <div id="pd-selb" class="pop" hidden><button id="pd-pin">Pin</button><button id="pd-keep">Save to data sheet</button><button id="pd-del">Delete</button></div>
 <div id="pd-gbar" hidden><button id="pd-gname" aria-label="Move this book"><svg viewBox="0 0 24 24"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="3"/></svg><span></span></button><button id="pd-gprev" aria-label="Previous page of this book"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><small id="pd-gpg"></small><button id="pd-gnext" aria-label="Next page of this book"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><button id="pd-gx" aria-label="Take this book off the desk"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="pd-gsize" hidden></div>
@@ -101,13 +101,44 @@ function paintClip(c, s) {
  c.fillStyle = sheet(); c.fillRect(x, y, X - x, Y - y); if (had?.k?.width) c.drawImage(had.k, x, y, X - x, Y - y);
  c.strokeStyle = dark() ? '#55555c' : '#c3c3c0'; c.lineWidth = Math.min(1, 1 / Math.hypot(m.a, m.b) * D); c.strokeRect(x, y, X - x, Y - y);
 }
-const forget = () => { for (const h of clips.values()) if (h.k) h.k.width = 0; clips.clear(); };
+const forget = () => { for (const h of clips.values()) if (h.k) h.k.width = 0; clips.clear(); unlayer(); };
 function paint(c, s) {
  if (s.src) return paintClip(c, s);
  if (!s.path) shape(s);
  if (s.t == 'hi') { const a = c.globalAlpha; c.globalAlpha = a * .38; c.strokeStyle = colour(s); c.lineWidth = s.p[2] * 2; c.lineCap = c.lineJoin = 'round'; c.stroke(s.path); c.globalAlpha = a; }
  else { c.fillStyle = colour(s); c.fill(s.path); }
 }
+// Pages with a lot of writing are kept as pictures, so that a frame does not draw every stroke again. Only the part around a stroke
+// that was added or taken away is redrawn. Clips are not included: they lie under the writing and draw themselves.
+const layers = new Map(), DENSE = 120, MOST = 8e6; let tick = 0, zoomed = 0; // MOST: pixels in one picture
+const moving = () => !!(anim || flip || g || roll) || performance.now() - zoomed < 140; // then a slightly soft picture will do; settle() sharpens it
+function inkTo(c, key, all, hide) { // hide: strokes that are being dragged and are drawn elsewhere
+ const vb = [...toW(0, 0), ...toW(W, H)], see = s => { if (!s.b) shape(s); return s.b[0] < vb[2] && s.b[2] > vb[0] && s.b[1] < vb[3] && s.b[3] > vb[1]; };
+ if (all.length < DENSE) { for (const s of all) if (!hide?.has(s) && see(s)) paint(c, s); return; }
+ const l = layer(key, all, hide), need = cam.z * D;
+ for (const s of all) { if (!s.src) break; if (!hide?.has(s) && see(s)) paint(c, s); }
+ if (l.s >= need * .87 || moving()) c.drawImage(l.k, l.x, l.y, l.w, l.h); else for (const s of l.list) if (see(s)) paint(c, s); // closer than a picture can be: few strokes are in view
+}
+function layer(key, all, hide) {
+ let l = layers.get(key); if (l && l.from == by(key) && l.notes == notes && l.hide == hide) { l.tick = tick; return l; }
+ const list = all.filter(s => !s.src && !hide?.has(s)), have = new Set(list), out = b => b[0] < l.x || b[1] < l.y || b[2] > l.x + l.w || b[3] > l.y + l.h; for (const s of list) if (!s.b) shape(s);
+ const old = l && new Set(l.list), off = l ? l.list.filter(s => !have.has(s)) : [], on = l ? list.filter(s => !old.has(s)) : [];
+ if (l && !on.some(s => out(s.b))) {
+  if (off.length) { const b = [1e9, 1e9, -1e9, -1e9]; for (const s of [...off, ...on]) { b[0] = Math.min(b[0], s.b[0] - 2); b[1] = Math.min(b[1], s.b[1] - 2); b[2] = Math.max(b[2], s.b[2] + 2); b[3] = Math.max(b[3], s.b[3] + 2); }
+   l.c.save(); l.c.beginPath(); l.c.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]); l.c.clip(); l.c.clearRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); for (const s of list) if (s.b[0] < b[2] && s.b[2] > b[0] && s.b[1] < b[3] && s.b[3] > b[1]) paint(l.c, s); l.c.restore();
+  } else for (const s of on) paint(l.c, s);
+ } else {
+  if (l) l.k.width = 0; const b = [1e9, 1e9, -1e9, -1e9]; for (const s of list) { b[0] = Math.min(b[0], s.b[0]); b[1] = Math.min(b[1], s.b[1]); b[2] = Math.max(b[2], s.b[2]); b[3] = Math.max(b[3], s.b[3]); }
+  const x = b[0] - 40, y = b[1] - 40, w = Math.max(80, b[2] - b[0] + 80), h = Math.max(80, b[3] - b[1] + 80), top = Math.min(Math.sqrt(MOST / (w * h)), 4000 / Math.max(w, h)), s = Math.min(cam.z * D, top), k = document.createElement('canvas'); k.width = Math.ceil(w * s); k.height = Math.ceil(h * s);
+  const c = k.getContext('2d'); c.setTransform(k.width / w, 0, 0, k.height / h, -x * k.width / w, -y * k.height / h); l = { k, c, s, top, x, y, w, h, z: cam.z }; layers.set(key, l); for (const q of list) paint(c, q);
+ }
+ Object.assign(l, { from: by(key), notes, hide, list, tick }); return l;
+}
+function freshen() { // the view is still: let go of pictures not in use, and of those drawn for a very different size
+ let again = false; for (const [key, l] of layers) if (l.tick < tick || l.s < l.top * .99 && Math.abs(Math.log(l.z / (isSheet(key) && S.r ? SZ_() : isG(key) && G2 ? cam.z * G2.k : cam.z))) > .12) { again ||= l.tick == tick; l.k.width = 0; layers.delete(key); } if (again || layers.size) draw();
+}
+const unlayer = () => { for (const l of layers.values()) l.k.width = 0; layers.clear(); };
+
 const shut = () => spread < 0; // spread -1 is the closed book
 // PDF page 1 is the cover. It opens to "page 0", its blank inside, facing PDF page 2. A one-page PDF has no cover.
 const covered = () => doc.n > 1, isLeft = n => n == 0 || n % 2 == 1;
@@ -140,11 +171,16 @@ let late = null, lateS = null; // changes from elsewhere that wait for the pen t
 let beyond = []; // bookmarks past the last page, kept in case the PDF was swapped for a shorter one
 let saveT = 0;
 const pack = () => ({ up, lists: lists.map(l => ({ ...l })), marks: [...marks, ...beyond].map(m => ({ ...m })), ink: full().filter(s => !isShared(s.a) && !isG(s.a)).map(encodeStroke), ...(G2 && { guest: { path: G2.path, x: r2(G2.x), y: r2(G2.y), k: Math.round(G2.k * 1e4) / 1e4, s: G2.spread } }), sheets: sheets.filter(q => !isShared(q.id) && !isG(q.id)).map(q => ({ ...q })), titles: Object.fromEntries([...marks, ...beyond].map(m => [m.n, String(baseNum(m.n))])) });
-function store() { clearTimeout(saveT); saveT = 0; if (loading || !dirty_) return; dirty_ = false; const p = pack(); host.save(p, seen); if (late) late = merge(seen, p, late); seen = p; storeG();
- const s = sharedNow(); if (!same(s, seenS)) { host.saveShared(s, seenS); if (lateS) lateS = merge(seenS, s, lateS); seenS = s; } }
+function store() { clearTimeout(saveT); saveT = 0; if (loading || !dirty_) return; dirty_ = false; const p = pack(); sent(host.save(p, seen), b => { if (seen == p) seen = b; }); if (late) late = merge(seen, p, late); seen = p; storeG();
+ const s = sharedNow(); if (!same(s, seenS)) { sent(host.saveShared(s, seenS), b => { if (seenS == s) seenS = b; }); if (lateS) lateS = merge(seenS, s, lateS); seenS = s; } }
+// The host answers { base } when a save failed: what the file is still known to hold. Going back to that, and trying again, keeps the
+// unsaved strokes from being mistaken for ones that were deleted elsewhere.
+function sent(answer, back) { Promise.resolve(answer).then(x => { if (!x || gone) return; back(x.base); dirty_ = true; if (!saveT) saveT = setTimeout(store, 5000); }); }
 function save() { if (loading) return; dirty_ = true; clearTimeout(saveT); saveT = setTimeout(store, 1500); }
 const position = () => loading || host.savePosition(book ? book.at : spread);
-document.addEventListener('visibilitychange', () => document.hidden && store(), { signal });
+document.addEventListener('visibilitychange', () => { if (document.hidden) store(); else draw(); }, { signal }); // a tablet may have emptied the canvas meanwhile
+window.addEventListener('pagehide', () => store(), { signal });
+base.addEventListener('contextrestored', () => { for (const h of cache.values()) h.k.width = 0; cache.clear(); clearG(); forget(); strip(); draw(); settle(); });
 
 /* ---------- page bitmaps ---------- */
 let cache = new Map(), queue = [], busy = false, thumbs = [];
@@ -160,13 +196,13 @@ function want(n, s, exact) {
 }
 async function pump() {
  if (inB) return void setTimeout(pump);
- if (busy || cur) return; const j = queue.shift(); if (!j) return; busy = true;
+ if (busy || cur) return; const j = queue.shift(); if (!j) return; busy = true; let slow = 0;
  try {
   if (j.d == doc && j.k == dark() && (j.thumb || Math.abs(Math.floor((j.n - 1) / 2) - spread) < 2 || j.keep)) {
-   let k = await (j.fn ? j.fn() : j.d.render(j.n, j.s)); if (j.k) k = toDark(k);
+   let k = await Promise.race([j.fn ? j.fn() : j.d.render(j.n, j.s), new Promise((_, no) => { slow = setTimeout(() => no(Error('This page took too long to draw')), 30000); })]); if (j.k) k = toDark(k);
    if (j.d == doc && j.k == dark()) { if (j.thumb) j.thumb(k); else { const o = cache.get(j.n); cache.set(j.n, { k, s: j.s }); if (o) o.k.width = 0; draw(); } }
   }
- } catch (e) { console.error(e); } finally { busy = false; j.r?.(); setTimeout(pump); }
+ } catch (e) { console.error(e); } finally { clearTimeout(slow); busy = false; j.r?.(); setTimeout(pump); }
 }
 let settleT = 0;
 function settle() { if (loading) return; // once the view is still, sharpen what is on screen and warm the neighbours
@@ -179,7 +215,7 @@ function settle() { if (loading) return; // once the view is still, sharpen what
   if (shut()) want(1, hot); else if (!spread && covered()) want(1, Math.min(1.6, top), true);
   if (!shut()) for (const n of pagesOf(spread)) want(n, hot);
   for (const n of [...pagesOf(spread + 1), ...pagesOf(spread - 1)]) want(n, Math.min(1.6, top), true);
-  wantG(); queue.push(...t); pump();
+  freshen(); wantG(); queue.push(...t); pump();
  }, 160);
 }
 
@@ -198,8 +234,7 @@ function slideFrame() { // Focus: the old view moves out sideways (slides: upwar
 function scene() {
  if (flip?.slide) return slideFrame();
  const c = B, dk = dark(), vb = [...toW(0, 0), ...toW(W, H)];
- const on = s => { if (!s.b) shape(s); return s.b[0] < vb[2] && s.b[2] > vb[0] && s.b[1] < vb[3] && s.b[3] > vb[1]; };
- const put = (list, a = 1) => { if (a <= 0) return; c.globalAlpha = a; for (const s of list) if (shown(s)) { const m = sel && sel.set.has(s) && (sel.dx || sel.dy || sel.k != 1); if (m) { c.save(); pose(c); paint(c, s); c.restore(); } else if (on(s)) paint(c, s); } c.globalAlpha = 1; };
+ const put = (key, a = 1, only) => { if (a <= 0) return; c.globalAlpha = a; inkIn(c, key, only ? by(key).filter(only) : notes || key[0] != 'p' || key == 'pin' ? by(key) : by(key).filter(shown)); c.globalAlpha = 1; };
  c.imageSmoothingQuality = 'high'; c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = dk ? '#1b1b1c' : '#dcdcda'; c.fillRect(0, 0, base.width, base.height); world(c);
  // dot grid: spacing doubles as you zoom out
  let g = 24; for (let i = 0; i < 12 && g * cam.z < 22; i++) g *= 2; c.fillStyle = dk ? '#3a3a3d' : '#bcbcba'; const r = 1.1 / cam.z;
@@ -222,19 +257,23 @@ function scene() {
  for (let i = 3; i; i--) { if (spread >= i) { c.fillRect(-U - i * 1.8, i, U, V); c.strokeRect(-U - i * 1.8, i, U, V); } if (spreads() - 1 - spread >= i) { c.fillRect(i * 1.8, i, U, V); c.strokeRect(i * 1.8, i, U, V); } }
  c.restore();
  if (flip) {
-  for (const n of now) put(by('p' + n), 1 - t * 3); for (const n of nxt) put(by('p' + n), t * 3 - 2);
+  for (const n of now) put('p' + n, 1 - t * 3); for (const n of nxt) put('p' + n, t * 3 - 2);
   turn(c); const gone_ = by('d' + spread), come = by('d' + to);
-  if (calm.matches) { put(gone_, 1 - t * 2.5); put(come, t * 2.5 - 1.5); } else { swirl(c, gone_, t / .58, flip.dir); swirl(c, come, (1 - t) / .58, -flip.dir); }
- } else if (shut()) { coverTo(c, true); put(by('p1').filter(onPage)); }
+  if (calm.matches || gone_.length + come.length > 400) { put('d' + spread, 1 - t * 2.5); put('d' + to, t * 2.5 - 1.5); } /* too much ink to swirl smoothly */ else { swirl(c, gone_, t / .58, flip.dir); swirl(c, come, (1 - t) / .58, -flip.dir); }
+ } else if (shut()) { coverTo(c, true); put('p1', 1, onPage); }
  else {
   pageTo(c, now[0], true); spine(c, -46);
   if (now[1] <= doc.n) { pageTo(c, now[1], false); spine(c, 46); }
-  for (const n of now) put(by('p' + n)); ribbons(c, now[0], true, true); if (now[1] <= doc.n) ribbons(c, now[1], false, true); put(by('d' + spread));
+  for (const n of now) put('p' + n); ribbons(c, now[0], true, true); if (now[1] <= doc.n) ribbons(c, now[1], false, true); put('d' + spread);
  }
- put(by('pin'), late);
+ put('pin', late);
  if (G2?.doc && late > 0) { c.globalAlpha = late; inG(() => guestTo(c)); c.globalAlpha = 1; world(c); }
  if (sel && !sel.sheet && !sel.g) box_(c);
  if (crop) box_(c, crop);
+}
+function inkIn(c, key, all) { // everything with this anchor, and what is being dragged on top
+ const hide = sel && (sel.dx || sel.dy || sel.k != 1) && all.some(s => sel.set.has(s)) ? sel.set : undefined; inkTo(c, key, all, hide);
+ if (hide) { c.save(); pose(c); for (const s of all) if (hide.has(s)) paint(c, s); c.restore(); }
 }
 // While a selection is dragged it is only drawn elsewhere (dx, dy) or larger (k, about the corner at) and changes when let go.
 function pose(c) { c.translate(sel.dx, sel.dy); if (sel.k != 1) { c.translate(...sel.at); c.scale(sel.k, sel.k); c.translate(-sel.at[0], -sel.at[1]); } }
@@ -256,7 +295,7 @@ function box_(c, s = sel) {
 /* ---------- data sheets ---------- */
 // A sheet of paper pulled up over the desk. Its ink has the anchor "sheet" (this PDF) or "shared" (every PDF).
 // The drawing tools work on it through within(), which points the camera at the sheet for the length of one call.
-const SW = 800, HEAD = 48, S = { on: false, t: 0, k: host.options().sheetTab || 'sheet', f: host.options().sheetSize || .5, x: 0, y: 0, z: 1, r: null }; // SW: width in sheet units at zoom 1; f: share of the height; x, y: its top left corner in view; z: zoom
+const SW = 800, HEAD = 56, S = { on: false, t: 0, k: host.options().sheetTab || 'sheet', f: host.options().sheetSize || .5, x: 0, y: 0, z: 1, r: null }; // SW: width in sheet units at zoom 1; f: share of the height; x, y: its top left corner in view; z: zoom
 let inS = false, home = null, roll = null; // roll: the fingers on the sheet, or the glide after them
 const SZ_ = () => S.r.w / SW * S.z; // screen pixels per sheet unit
 // Every PDF has the sheets "sheet" (its own) and "shared" (one for all PDFs). Further ones are "sheet:id" and "shared:id".
@@ -272,7 +311,7 @@ function within(f) {
  if (inS) return f(); const r = S.r, z = SZ_(); home = cam; inS = true; cam = { z, x: S.x + (W / 2 - r.x) / z, y: S.y + (H / 2 - r.y - HEAD) / z };
  try { return f(); } finally { cam = home; inS = false; }
 }
-function frame() { if (gone) return; if (inB) return outG(frame); const c = cam; if (inS) cam = home; scene(); cam = c; if (S.t && S.r) within(sheetTo); barG(); }
+function frame() { if (gone) return; if (inB) return outG(frame); tick++; const c = cam; if (inS) cam = home; scene(); cam = c; if (S.t && S.r) within(sheetTo); if (cur?.done) enter(cur.sheet ? 's' : cur.g ? 'g' : '')(() => lay_(B, cur.done)); barG(); }
 function sheetTo() {
  const c = B, r = S.r, dk = dark(), z = SZ_(); c.setTransform(D, 0, 0, D, 0, 0); c.save();
  for (const [o, a] of [[14, .04], [8, .06], [3, .09]]) { c.fillStyle = `rgba(0,0,0,${a * (dk ? 2 : 1)})`; c.beginPath(); c.roundRect(r.x - o, r.y - o / 2, r.w + 2 * o, r.b - r.y + o, 16); c.fill(); }
@@ -281,8 +320,7 @@ function sheetTo() {
  c.strokeStyle = dk ? '#424248' : '#dfe3ec'; c.lineWidth = 1; c.beginPath(); for (let y = Math.ceil((S.y + 1) / 32) * 32; r.y + HEAD + (y - S.y) * z < r.b; y += 32) { const Y = Math.round(r.y + HEAD + (y - S.y) * z) + .5; c.moveTo(r.x, Y); c.lineTo(r.x + r.w, Y); } c.stroke();
  const all = by(S.k);
  if (!all.length && cur?.k != 'ink') { c.fillStyle = dk ? '#a9a9b1' : '#5c5c63'; c.textAlign = 'center'; c.font = '15px -apple-system,Inter,sans-serif'; c.fillText(isShared(S.k) ? 'This sheet is in every PDF. Write formulas or constants here.' : `This sheet belongs to ${whose(S.k)}. Write formulas or definitions here.`, r.x + r.w / 2, r.y + HEAD + 54, r.w - 30); c.fillText('To copy writing from a page, circle it with the select tool.', r.x + r.w / 2, r.y + HEAD + 80, r.w - 30); }
- world(c); const t = toW(0, r.y)[1], b = toW(0, r.b)[1];
- for (const s of all) { if (!s.b) shape(s); const m = sel?.set.has(s); if (!m && (s.b[3] < t || s.b[1] > b)) continue; c.save(); if (m) pose(c); paint(c, s); c.restore(); }
+ world(c); inkIn(c, S.k, all);
  if (sel?.sheet) box_(c); c.restore();
 }
 const low = () => { let y = 0; for (const s of by(S.k)) { if (!s.b) shape(s); y = Math.max(y, s.b[3]); } return y; }; // where the writing ends
@@ -366,7 +404,7 @@ function guestTo(c) {
  const [a, b] = facing(), [x, y, X, Y] = pagesBox(), dk = dark(); world(c); const al = c.globalAlpha;
  for (const [o, q] of [[14, .05], [8, .07], [3, .1]]) { c.fillStyle = `rgba(0,0,0,${q * (dk ? 2 : 1)})`; c.fillRect(x - o, y - o / 3, X - x + 2 * o, Y - y + o * 1.6); }
  if (a != null) { pageTo(c, a, true); spine(c, -46); } if (b <= doc.n) { pageTo(c, b, false); spine(c, 46); } else { c.fillStyle = dk ? '#38383b' : '#efefed'; c.fillRect(0, 0, PW, PH); }
- for (const n of [a, b]) if (n != null) for (const s of by('g:p' + n)) { const m = sel?.set.has(s); c.save(); if (m) pose(c); paint(c, s); c.restore(); }
+ for (const n of [a, b]) if (n != null) inkIn(c, 'g:p' + n, by('g:p' + n));
  if (a != null) ribbons(c, a, true, false); if (b <= doc.n) ribbons(c, b, false, false); c.globalAlpha = al; if (sel?.g) box_(c);
 }
 function wantG() { // sharpen its open pages, and have the next ones ready
@@ -381,7 +419,7 @@ function barG() { // its controls follow it around; they are ordinary buttons ov
  const hide = !px || px[2] < 40 || px[0] > W - 40 || px[3] < 90 || px[1] > H - 40 || S.t && S.r && px[1] - 24 > S.r.y - 20; e.hidden = hide; z.hidden = hide || S.t && S.r && px[3] > S.r.y - 14 || px[3] > H - 20; if (hide) return;
  const at = inG(() => facing().filter(n => n && n <= doc.n)), no = n => G2.up || G2.doc.n < 2 ? n : n - 1, t = G2.spread < 0 ? 'Cover' : at.map(no).join('–') + ' of ' + no(G2.doc.n); if ($('gpg').textContent != t) $('gpg').textContent = t; const s = e.querySelector('span'); if (s.textContent != G2.doc.name) s.textContent = G2.doc.name;
  $('gprev').disabled = G2.spread <= (G2.doc.n > 1 ? -1 : 0); $('gnext').disabled = G2.spread >= Math.ceil(G2.doc.n / 2) - 1; const w = e.offsetWidth;
- e.style.left = clamp((px[0] + px[2]) / 2 - w / 2, 8, Math.max(8, W - w - 8)) + 'px'; e.style.top = Math.max(74, px[1] - 50) + 'px'; z.style.left = px[2] - 14 + 'px'; z.style.top = px[3] - 14 + 'px';
+ e.style.left = clamp((px[0] + px[2]) / 2 - w / 2, 8, Math.max(8, W - w - 8)) + 'px'; e.style.top = Math.max(74, px[1] - 56) + 'px'; z.style.left = px[2] - 14 + 'px'; z.style.top = px[3] - 14 + 'px';
 }
 function stepG(d) { const q = G2, to = q ? q.spread + d : 0; if (!q?.doc || cur || to < (q.doc.n > 1 ? -1 : 0) || to >= Math.ceil(q.doc.n / 2)) return; if (sel?.g) { sel = null; showSel(); } q.spread = to; save(); draw(); settle(); }
 function closeUp() { const b = rectG(), c = fit(b[0] - 6, b[1] - (b[3] - b[1]) * .09, b[2] + 6, b[3] + 6, 'spread'); if (Math.abs(cam.z / c.z - 1) < .1) look('desk'); else fly(c); }
@@ -390,14 +428,14 @@ async function croppedG(p) { // a piece of the second book is kept as a picture,
  if (w * cam.z < 14 || h * cam.z < 14) return; if (!n || n > doc.n) return toast('There is nothing printed here to clip.');
  const b = [x0 + ox_, y0 + oy_, x1 + ox_, y1 + oy_], own = by('g:p' + n).filter(s => { if (s.src) return false; if (!s.b) shape(s); const x = (s.b[0] + s.b[2]) / 2, y = (s.b[1] + s.b[3]) / 2; return x > b[0] && x < b[2] && y > b[1] && y < b[3]; }).map(toDesk);
  const me = crop = { g: true, b: boxToDesk(b), own, src: null, dx: 0, dy: 0 }; draw();
- try { const k = await q.doc.render(n, Math.min(3, 1400 / Math.max(w, h)), { x: x0, y: y0, w, h }), png = k.toDataURL('image/png'), jpg = k.toDataURL('image/jpeg', .86); k.width = 0; me.src = png.length < jpg.length ? png : jpg; if (crop == me) { showCrop(); draw(); } }
+ try { me.src = snap(await q.doc.render(n, snapAt({ w, h }), { x: x0, y: y0, w, h })); if (crop == me) { showCrop(); draw(); } }
  catch (e) { console.error(e); if (crop == me) { crop = null; draw(); toast('That piece could not be copied.'); } }
 }
 // Saving compares with the last time and passes on only the differences, so everything else in the other PDF's notes stays as it is there.
 const nowG = () => ({ lists: [], marks: [], ink: ink.filter(s => isG(s.a)).map(s => { const q = encodeStroke(s); q[0] = q[0].slice(2); return q; }), sheets: sheets.filter(q => isG(q.id)).map(q => ({ ...q, id: q.id.slice(2) })) });
 const partG = data => ({ lists: [], marks: [], ink: (data?.ink || []).filter(s => /^(p\d|sheet(:|$))/.test(s[0])), sheets: data?.sheets || [] }); // its pages and data sheets; its desks and booklets are not shown here
 const order = q => JSON.stringify([...q.sheets].sort((x, y) => x.id < y.id ? -1 : 1)), alike = (p, q) => order(p) == order(q) && !lacks(p.ink, q.ink).length && !lacks(q.ink, p.ink).length;
-function storeG() { if (!guestS()) return; const now = nowG(); if (alike(now, G2.saved)) return; host.saveSecond(G2.path, { now, was: G2.saved, up: G2.up, n: G2.doc.n }); if (G2.late) G2.late = merge(G2.saved, now, G2.late); G2.saved = now; }
+function storeG() { if (!guestS()) return; const now = nowG(); if (alike(now, G2.saved)) return; const q = G2; sent(host.saveSecond(G2.path, { now, was: G2.saved, up: G2.up, n: G2.doc.n }), b => { if (q.saved == now) q.saved = b; }); if (G2.late) G2.late = merge(G2.saved, now, G2.late); G2.saved = now; }
 function putG(d) { ink = ink.filter(s => !isG(s.a)).concat(d.ink.map(s => { const q = decodeStroke(s); q.a = 'g:' + q.a; return q; })); sheets = sheets.filter(q => !isG(q.id)).concat(d.sheets.map(q => ({ ...q, id: 'g:' + q.id }))); undo = undo.filter(o => !isG(String(o.s))); redo = redo.filter(o => !isG(String(o.s))); reindex(); buttons(); tabs_(); }
 function adoptSecond(path, data) { if (gone || G2?.path != path || G2.locked) return; const wait = !!G2.late; G2.late = partG(data); G2.fresh = data?.marks || []; if (!wait) takeG(); } // its notes changed: from its own tab, another device, or this desk
 function takeG(q = G2) {
@@ -408,13 +446,13 @@ async function placeG(at) { // show the second book recorded in this PDF's notes
  if (!at?.path) { if (G2) offG(true); return; } if (G2?.path == at.path) { if (G2.doc) { Object.assign(G2, { x: at.x, y: at.y, k: at.k, spread: clamp(at.s, G2.doc.n > 1 ? -1 : 0, Math.ceil(G2.doc.n / 2) - 1) }); draw(); settle(); } return; }
  if (G2) offG(true); const q = G2 = { path: at.path, x: at.x, y: at.y, k: at.k, spread: at.s, cache: new Map(), marks: [], saved: partG(null), late: null, doc: null }; let got = null, d = null;
  try { got = await host.loadSecond(at.path); d = await asDoc(got.pdf, got.name); } catch (e) { console.error(e); if (G2 == q && !gone) { toast('The second PDF could not be opened: ' + at.path, 6000); } return; } // the place is kept, in case the file has yet to sync
- if (G2 != q || gone) return void got.pdf.destroy(); q.pdf = got.pdf; q.up = d.w > d.h; q.marks = got.data?.marks || []; q.locked = got.locked || q.up && !!got.data?.ink.length && !got.data.up; q.saved = partG(q.locked ? null : got.data); if (q.locked) toast('The notes of the second PDF cannot be read here. Writing on it will not be saved.', 9000);
+ if (G2 != q || gone) return void got.pdf.destroy(); q.pdf = got.pdf; q.path = got.path || q.path; q.up = d.w > d.h; q.marks = got.data?.marks || []; q.locked = got.locked || q.up && !!got.data?.ink.length && !got.data.up; q.saved = partG(q.locked ? null : got.data); if (q.locked) toast('The notes of the second PDF cannot be read here. Writing on it will not be saved.', 9000);
  if (at.fresh) { // beside the main book, as tall as it is, and clear of what is already on the desk
   const h = up ? 2 * PH : PH; q.k = h / (q.up ? 2 * d.h : d.h); q.spread = d.n > 1 ? 0 : 0; let l = PW + (notes ? G + NW : 0) + 70; for (const s of [...by('d' + spread), ...by('pin')]) { if (!s.b) shape(s); if (s.b[2] > l - 30 && s.b[1] < PH && s.b[3] > (up ? -PH : 0)) l = Math.max(l, s.b[2] + 40); }
   q.x = q.up ? l : l + d.w * q.k; q.y = up ? (q.up ? 0 : -PH) : q.up ? PH / 2 : 0;
  }
  q.spread = clamp(q.spread, d.n > 1 ? -1 : 0, Math.ceil(d.n / 2) - 1); q.doc = d; putG(q.saved); draw(); settle(); takeG();
- if (at.fresh) { save(); if (shut()) go(0); view = 'desk'; layout(); buttons(); if (!flip) fly(deskCam()); toast('Drag the bar to move the book, the corner to resize it. Swipe its pages to turn them.', 8000); }
+ if (at.fresh) { save(); if (shut()) go(0); view = 'desk'; layout(); buttons(); if (!flip) fly(deskCam()); if (!host.options().guestTold) { host.saveOptions({ guestTold: true }); toast('Drag the bar to move the book, the corner to resize it. Swipe its pages to turn them.', 8000); } }
 }
 function addSecond(path) { if (G2) offG(); return placeG({ path, fresh: true, x: 0, y: 0, k: 1, s: 0 }); }
 function offG(quiet_) { if (!G2) return; if (cur) end(true); if (!quiet_) { save(); store(); } if (sel?.g || sel?.sheet && isG(S.k)) { sel = null; showSel(); } if (crop?.g) { crop = null; showCrop(); } clearG(); G2.pdf?.destroy?.(); G2 = null; for (const [k, h] of clips) if (isG(k)) { if (h.k) h.k.width = 0; clips.delete(k); } putG(partG(null)); if (S.on) lay(); if (!quiet_) save(); buttons(); draw(); settle(); }
@@ -431,13 +469,13 @@ function swirl(c, list, u, way) {
 }
 // The sheet folds along the line halfway between its corner and where that corner has been lifted to.
 function coverTo(c, live) { // page 1 on the right-hand side, with its ink and a crease along the spine
- pageTo(c, 1, false); if (!live) for (const s of by('p1').filter(onPage)) paint(c, s);
+ pageTo(c, 1, false); if (!live) inkTo(c, 'p1', by('p1').filter(onPage));
  const g = up ? c.createLinearGradient(0, 0, 0, 26) : c.createLinearGradient(0, 0, 26, 0), k = dark() ? 2 : 1; [[0, .22], [.3, .06], [.42, .16], [.6, .03], [1, 0]].forEach(([p, v]) => g.addColorStop(p, `rgba(0,0,0,${v * k})`)); c.fillStyle = g; c.fillRect(0, 0, up ? PW : 26, up ? 26 : PH); ribbons(c, 1, false, live);
 }
 function bake(n) {
  if (n == null || n > doc.n) return null;
  const s = Math.min(cam.z * D, 2, 2000 / Math.max(PW, PH)), k = document.createElement('canvas'); k.width = Math.ceil(PW * s); k.height = Math.ceil(PH * s);
- const c = k.getContext('2d'), [x, y] = org(isLeft(n)); c.scale(k.width / PW, k.height / PH); if (n == 'cover') { coverTo(c); return k; } c.translate(-x, -y); pageTo(c, n, isLeft(n)); spine(c, isLeft(n) ? -46 : 46); for (const q of by('p' + n)) if (shown(q)) paint(c, q); ribbons(c, n, isLeft(n)); return k;
+ const c = k.getContext('2d'), [x, y] = org(isLeft(n)); c.scale(k.width / PW, k.height / PH); if (n == 'cover') { coverTo(c); return k; } c.translate(-x, -y); pageTo(c, n, isLeft(n)); spine(c, isLeft(n) ? -46 : 46); inkTo(c, 'p' + n, by('p' + n).filter(shown)); ribbons(c, n, isLeft(n)); return k;
 }
 function begin(to, low) {
  const dir = to > spread ? 1 : -1, side2 = s => s < 0 ? [null, 'cover'] : pagesOf(s), a = side2(spread), b = side2(to), k = dir > 0 ? [a[0], a[1], b[0], b[1]] : [a[1], a[0], b[1], b[0]];
@@ -484,9 +522,9 @@ async function go(to, page) {
  if (loading) return;
  if (to < first() || to >= spreads() || flip || cur) return;
  if (to == spread) { if (view == 'focus' && page) fly(focusCam(page)); return; }
- const near = Math.abs(to - spread) == 1, from = spread;
+ const from = spread;
  const need = (to < 0 ? [1] : pagesOf(to)).filter(n => n > 0 && n <= doc.n && !cache.has(n));
- if (need.length) { const all = need.map(n => new Promise(r => { queue.unshift({ n, s: 1.6, r, d: doc, k: dark(), keep: !near || true }); })); pump(); await Promise.race([Promise.all(all), new Promise(r => setTimeout(r, 900))]); if (flip || cur || spread != from) return; }
+ if (need.length) { const all = need.map(n => new Promise(r => { queue.unshift({ n, s: 1.6, r, d: doc, k: dark(), keep: true }); })); pump(); await Promise.race([Promise.all(all), new Promise(r => setTimeout(r, 900))]); if (flip || cur || spread != from) return; }
  stop(); begin(to); if (view == 'focus' && to >= 0) flip.c1 = focusCam(page || entry(to, flip.dir)); run(true);
 }
 function jump(s) { const was = shut(); spread = s; if (s < 0) cam = coverCam(); else if (view == 'focus') cam = focusCam(entry(s, 1)); else if (was) cam = camFor(view); after(); }
@@ -521,20 +559,36 @@ const stop = () => { anim = null; };
 function fly(to) { const a = { ...cam }, me = anim = {}, ms = calm.matches ? 1 : 340, t0 = performance.now(); const f = n => { if (anim != me) return; const u = clamp((n - t0) / ms, 0, 1); mix(a, to, 1 - (1 - u) ** 3); draw(); if (u < 1) requestAnimationFrame(f); else { anim = null; cam = { ...to }; buttons(); draw(); settle(); } }; requestAnimationFrame(f); }
 function look(v, page) { if (flip || loading) return; const was = shut() ? 0 : here(); view = v; layout(); if (shut()) return go(0); buttons(); fly(v == 'focus' ? focusCam(page ?? was) : camFor(v)); }
 function infer() { if (shut()) return; const z = spreadCam().z, v = cam.z < z * .8 ? 'desk' : cam.z > z * 1.25 && Math.abs(cam.x) < PW + G + NW ? 'focus' : 'spread'; if (v != view) { view = v; layout(); } buttons(); }
-function zoom(f, x, y) { stop(); const [a, b] = toW(x, y); cam.z = clamp(cam.z * f, .06, 8); cam.x = a - (x - W / 2) / cam.z; cam.y = b - (y - H / 2) / cam.z; draw(); settle(); }
+function zoom(f, x, y) { stop(); zoomed = performance.now(); const [a, b] = toW(x, y); cam.z = clamp(cam.z * f, .06, 8); cam.x = a - (x - W / 2) / cam.z; cam.y = b - (y - H / 2) / cam.z; draw(); settle(); }
 
 /* ---------- pen ---------- */
 const SZ = [1.3, 2.1, 3.6];
 let dirty = null, seenPen = 0, quiet = 0;
+// Drop points that lie on the line between their neighbours: the pen reports far more of them than a stroke needs.
+function thin(p, z) { // z: screen pixels per unit
+ if (p.length < 12) return p; const off = .1 / z, far = 7 / z, keep = [0]; let a = 0;
+ for (let i = 6; i < p.length; i += 3) {
+  const X = p[i] - p[a], Y = p[i + 1] - p[a + 1], l = X * X + Y * Y; let ok = l < far * far;
+  for (let j = a + 3; ok && j < i; j += 3) { const t = clamp(((p[j] - p[a]) * X + (p[j + 1] - p[a + 1]) * Y) / (l || 1), 0, 1); ok = Math.hypot(p[j] - p[a] - X * t, p[j + 1] - p[a + 1] - Y * t) < off && Math.abs(p[j + 2] - p[a + 2] - (p[i + 2] - p[a + 2]) * t) < off; }
+  if (!ok) keep.push(a = i - 3);
+ }
+ keep.push(p.length - 3); const all = new Set(keep); // the curve cuts corners by how far apart its points are, so a bend keeps the points on either side of it
+ for (let k = 1; k < keep.length - 1; k++) { const b = keep[k - 1], c = keep[k], d = keep[k + 1]; if (Math.hypot(p[b] + p[d] - 2 * p[c], p[b + 1] + p[d + 1] - 2 * p[c + 1], p[b + 2] + p[d + 2] - 2 * p[c + 2]) > 1.2 / z) { all.add(c - 3); all.add(c + 3); } }
+ return [...all].sort((x, y) => x - y).flatMap(i => p.slice(i, i + 3));
+}
 function wipe() { if (dirty) { L.setTransform(1, 0, 0, 1, 0, 0); L.clearRect(...dirty); dirty = null; } }
 function add(e) { // width stays constant on screen, whatever the zoom
  const [x, y] = toW(X_(e), Y_(e)), p = cur.p, z = cam.z; if (p.length && Math.hypot(x - p.at(-3), y - p.at(-2)) * z < .8) return;
  let r = SZ[size] / 2 / z; if (cur.t == 'hi') r *= 8; else if (e.pointerType == 'pen') { const w = r * (.45 + 1.1 * (e.pressure || .4)); r = p.length ? p.at(-1) * .6 + w * .4 : w; } p.push(x, y, r);
 }
+// A long stroke is drawn in stages: what lies well behind the pen goes onto the page at once, and only the end of it is redrawn with
+// every movement. The whole stroke is drawn properly when the pen lifts.
+function lay_(c, list) { c.save(); if (inS) { const q = S.r; c.setTransform(D, 0, 0, D, 0, 0); c.beginPath(); c.rect(q.x, q.y + HEAD, q.w, q.b - q.y - HEAD); c.clip(); } world(c); for (const s of list) paint(c, s); c.restore(); }
 function showLive(e) {
+ const from = cur.from || 0, last = cur.p.length / 3; if (cur.t == 'pen' && last - from > 90) { const part_ = { t: 'pen', c: cur.c, p: cur.p.slice(from * 3, (last - 20) * 3) }; (cur.done ||= []).push(part_); lay_(B, [part_]); cur.from = last - 24; }
  wipe(); L.save(); if (inS) { const q = S.r; L.setTransform(D, 0, 0, D, 0, 0); L.beginPath(); L.rect(q.x, q.y + HEAD, q.w, q.b - q.y - HEAD); L.clip(); } const n = cur.p.length; if (cur.t != 'hi' && e.getPredictedEvents) for (const q of e.getPredictedEvents().slice(0, 2)) { const [x, y] = toW(X_(q), Y_(q)); cur.p.push(x, y, cur.p.at(-1)); }
- shape(cur); world(L); paint(L, cur); L.restore(); cur.p.length = n;
- const b = cur.b, k = 6, x = (b[0] - cam.x) * cam.z + W / 2, y = (b[1] - cam.y) * cam.z + H / 2; dirty = [(x - k) * D, (y - k) * D, ((b[2] - b[0]) * cam.z + 2 * k) * D, ((b[3] - b[1]) * cam.z + 2 * k) * D].map(Math.round);
+ const tail = shape({ t: cur.t, c: cur.c, p: cur.from ? cur.p.slice(cur.from * 3) : cur.p }); world(L); paint(L, tail); L.restore(); cur.p.length = n;
+ const b = tail.b, k = 6, x = (b[0] - cam.x) * cam.z + W / 2, y = (b[1] - cam.y) * cam.z + H / 2; dirty = [(x - k) * D, (y - k) * D, ((b[2] - b[0]) * cam.z + 2 * k) * D, ((b[3] - b[1]) * cam.z + 2 * k) * D].map(Math.round);
 }
 const segd = (x, y, a, b, c, d) => { const u = c - a, v = d - b, t = clamp(((x - a) * u + (y - b) * v) / (u * u + v * v || 1), 0, 1); return Math.hypot(x - a - u * t, y - b - v * t); };
 function rub(e) { // walk from the last position so a fast swipe cannot jump over a line
@@ -583,7 +637,7 @@ function end(cancel) {
  if (cur?.sheet && !inS) return within(() => end(cancel)); if (cur?.g && !inB) return inG(() => end(cancel)); const c = cur; cur = null; if (!c) return;
  if (!inS && !inB && !c.far && !cancel && c.k != 'move' && c.k != 'size' && !c.del?.length) { const n = corner(c.cx, c.cy); if (n) { wipe(); R.classList.remove('writing'); pump(); return mark1(n, c.cx); } }
  if (!inS && !inB && shut() && !c.far && !cancel && c.k != 'move' && c.k != 'size' && !c.del?.length) { wipe(); R.classList.remove('writing'); pump(); go(0); return; }
- if (c.k == 'ink') { if (!cancel && (c.far || !c.back)) { /* a tap that only let go of a clip leaves no dot */ const s = shape({ a: c.a, t: c.t, c: c.c, p: c.p }); act({ add: [s], del: [] }); due = false; frame(); } wipe(); }
+ if (c.k == 'ink') { if (!cancel && (c.far || !c.back)) { /* a tap that only let go of a clip leaves no dot */ const s = shape({ a: c.a, t: c.t, c: c.c, p: thin(c.p, cam.z) }); act({ add: [s], del: [] }); due = false; frame(); } wipe(); }
  if (c.k == 'erase' && c.del.length) act({ add: [], del: c.del }, true);
  if (c.k == 'crop') { wipe(); if (!cancel && c.far) (inB ? croppedG : cropped)(c.p); }
  if (c.k == 'carry') { const { dx, dy } = crop; if (cancel || !c.far) { crop.dx = crop.dy = 0; showCrop(); draw(); } else if (overS(c.ex, c.ey)) { crop.dx = crop.dy = 0; const b = crop.b, X = ((b[0] + b[2]) / 2 + dx - cam.x) * cam.z + W / 2, Y = ((b[1] + b[3]) / 2 + dy - cam.y) * cam.z + H / 2, at = within(() => toW(X, Y)); toSheet(pieces(crop), b, at); crop = null; showCrop(); draw(); } else if (overG(c.ex, c.ey)) { crop.dx = crop.dy = 0; showCrop(); draw(); toast(UNDER); } else drop_(dx, dy); }
@@ -623,8 +677,10 @@ function beside() { // the nearest free place on the desk, level with the piece
  const all = [...by('d' + spread), ...by('pin')].map(s => (s.b || shape(s), s.b)).concat(G2?.doc ? [rectG()] : []); for (let i = 0; i < 60; i++) { const hit = all.filter(b => b[0] < x + w + 8 && b[2] > x - 8 && b[1] < y + h + 8 && b[3] > y - 8); if (!hit.length) break; y = Math.max(...hit.map(b => b[3])) + 16; }
  return [x - x0, y - y0];
 }
+// A clip that has to work without its PDF is kept as a picture. It is written into a notes file, so it is only as large as it needs to be.
+const snapAt = q => Math.min(2.5, 1200 / Math.max(q.w, q.h)), snap = k => { const png = k.toDataURL('image/png'), jpg = k.toDataURL('image/jpeg', .8); k.width = 0; return png.length < jpg.length ? png : jpg; };
 async function stored(s) { // a clip that no longer needs its PDF
- if (!s.src || s.src.startsWith('data:')) return s; const q = part(s.src), k = await root().render(q.n, Math.min(3, 1400 / Math.max(q.w, q.h)), q), png = k.toDataURL('image/png'), jpg = k.toDataURL('image/jpeg', .86); k.width = 0; return { ...s, src: png.length < jpg.length ? png : jpg };
+ if (!s.src || s.src.startsWith('data:')) return s; const q = part(s.src), k = await root().render(q.n, snapAt(q), q); return { ...s, src: snap(k) };
 }
 async function toSheet(items, b, at) { // copy onto the open data sheet, at the size it has on screen; at: where its middle goes on the sheet, or else after the rest
  const to = S.k, end_ = low(), z = Math.min(cam.z * SW / Math.min(W - 20, 900) / (at ? S.z : 1), (SW - 80) / (b[2] - b[0]) / (at ? Math.min(1, S.z) : 1)), h = (b[3] - b[1]) * z, x = at ? at[0] - (b[2] - b[0]) * z / 2 : 40, y = at ? at[1] - h / 2 : end_ ? end_ + 24 : 24, d = doc;
@@ -703,7 +759,7 @@ function lifted(e) {
  if (!m && ok && g && performance.now() - g.t0 < 350 && touched(X_(e), Y_(e))) { g = null; pts.clear(); tap = null; return; }
  if (!m && ok) { const n = performance.now(); if (tap && n - tap.t < 330 && Math.hypot(tap.x - X_(e), tap.y - Y_(e)) < 30) { tap = null; const [x, y] = toW(X_(e), Y_(e)); if (overG(X_(e), Y_(e))) closeUp(); else if (view == 'focus') look('spread'); else if (onBook(X_(e), Y_(e))) look('focus', pagesOf(spread)[first_(x, y) || pagesOf(spread)[1] > doc.n ? 0 : 1]); else look(view == 'desk' ? 'spread' : 'desk'); } else tap = { t: n, x: X_(e), y: Y_(e) }; }
  if (m == 'pinch') infer(); g = pts.size ? g : null; if (g) regrip();
- if (m == 'pan' && !pts.size) { if (performance.now() - (e.timeStamp || 0) < 1e9 && Math.abs(vel) > .15 && !calm.matches) { const me = anim = {}; let l = performance.now(); const f = n => { if (anim != me) return; const d = Math.min(40, n - l); l = n; cam.y -= vel * d / cam.z; vel *= Math.pow(.996, d); hold(); draw(); showSel(); if (Math.abs(vel) > .02) requestAnimationFrame(f); else { anim = null; settle(); } }; requestAnimationFrame(f); } hold(); draw(); settle(); }
+ if (m == 'pan' && !pts.size) { if (Math.abs(vel) > .15 && !calm.matches) { const me = anim = {}; let l = performance.now(); const f = n => { if (anim != me) return; const d = Math.min(40, n - l); l = n; cam.y -= vel * d / cam.z; vel *= Math.pow(.996, d); hold(); draw(); showSel(); if (Math.abs(vel) > .02) requestAnimationFrame(f); else { anim = null; settle(); } }; requestAnimationFrame(f); } hold(); draw(); settle(); }
 }
 function hold() { if (!snug()) return; if (up) { const c = focusCam(here()); cam.x = clamp(cam.x, c.x, Math.max(c.x, PW + (notes ? G + NW : 0) - (W / 2 - 16) / cam.z)); cam.y = c.y; return; } const [t] = area('focus'), top = (H / 2 - t) / cam.z, bot = PH - (H / 2 - 80) / cam.z; if (bot > top) { const y = clamp(cam.y, top, bot); if (y != cam.y) vel = 0; cam.y = y; } }
 base.addEventListener('pointerup', lifted); base.addEventListener('pointercancel', lifted);
@@ -733,7 +789,7 @@ function pops(keep) { for (const [p, b] of [['toc', 'tocb'], ['menu', 'more'], [
 const tucked = () => !notes && ink.some(s => s.a[0] == 'p' && s.a != 'pin' && Math.abs(s.p[0]) > PW); // writing in columns that are switched off
 function toggle(p, b) { pops(p); if (p == 'menu') $('second').textContent = G2 ? 'Take the second PDF off' : 'Put a second PDF on the desk'; if (p == 'menu') $('notes').textContent = tucked() ? 'Side notes (has writing)' : 'Side notes'; const s = $(p).hidden; $(p).hidden = !s; $(b).setAttribute('aria-expanded', s); if (p == 'toc') { $('toc').style.top = box($('top')).bottom + 8 + 'px'; $('toc').style.bottom = H - box($('bot')).top + 8 + 'px'; if (s) contents(); else commit(); } }
 $('tocb').onclick = () => toggle('toc', 'tocb'); $('more').onclick = () => toggle('menu', 'more');
-$('name').onclick = $('open').onclick = () => { pops(); host.pick(); };
+$('name').onclick = () => { pops(); host.pick(); };
 const current = () => (shut() ? !book && 1 : real(here())) || 1;
 $('link').onclick = () => { pops(); const n = baseNum(current()); host.copyLink(current(), n == 'Cover' ? 'cover' : word().toLowerCase() + n); };
 $('second').onclick = () => { pops(); if (loading) return; G2 ? offG() : host.pickSecond(); };
@@ -742,7 +798,7 @@ $('undo').onclick = () => history(undo, redo, true); $('redo').onclick = () => h
 $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
 $('views').onclick = e => { const v = e.target.dataset.v; if (v) look(v); };
 handle($('sheetb')); handle($('grab'));
-$('gprev').onclick = () => stepG(-1); $('gnext').onclick = () => stepG(1); $('gx').onclick = () => offG();
+$('gprev').onclick = () => stepG(-1); $('gnext').onclick = () => stepG(1); $('gx').onclick = () => { offG(); toast('Taken off the desk. What you wrote in it is saved with that PDF.'); };
 for (const [id, f] of [['gname', (q, dx, dy) => { G2.x = q.x + dx; G2.y = q.y + dy; }], ['gsize', (q, dx, dy) => { // the corner opposite the handle stays where it is
  const [l, t, R, b] = q.r, w = R - l, h = b - t, s = clamp(1 + (dx * w + dy * h) / (w * w + h * h), 110 / w, 9000 / w); G2.k = q.k * s; G2.x = l + (q.x - l) * s; G2.y = t + (q.y - t) * s; }]]) {
  const e = $(id); let q = null; e.addEventListener('pointerdown', v => { if (!G2?.doc || q) return; v.preventDefault(); stop(); pops(); if (sel) { sel = null; showSel(); } crop = null; showCrop(); q = { id: v.pointerId, X: v.clientX, Y: v.clientY, x: G2.x, y: G2.y, k: G2.k, r: rectG() }; try { e.setPointerCapture(v.pointerId); } catch {} });
@@ -773,11 +829,11 @@ let seer = null;
 function strip() {
  if (loading) return;
  seer?.disconnect(); const el = $('strip'); el.textContent = ''; const h = up ? 42 : 54, w = h * PW / PH;
- seer = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { seer.unobserve(e.target); [...e.target.querySelectorAll('canvas')].forEach(k => +k.dataset.n && queue.push({ n: +k.dataset.n, s: 108 / PH, d: doc, k: dark(), thumb: q => { k.width = q.width; k.height = q.height; k.getContext('2d').drawImage(q, 0, 0); q.width = 0; } })); pump(); } }, { root: el, rootMargin: '300px' });
+ seer = new IntersectionObserver(es => { for (const e of es) { const ks = [...e.target.querySelectorAll('canvas')]; if (!e.isIntersecting) { if (doc.n > 60) for (const k of ks) if (k.dataset.has) { k.width = k.height = 1; delete k.dataset.has; } continue; } ks.forEach(k => +k.dataset.n && !k.dataset.has && (k.dataset.has = 1) && queue.push({ n: +k.dataset.n, s: 108 / PH, d: doc, k: dark(), thumb: q => { if (!k.dataset.has) { q.width = 0; return; } k.width = q.width; k.height = q.height; k.getContext('2d').drawImage(q, 0, 0); q.width = 0; } })); pump(); } }, { root: el, rootMargin: '400px' });
  for (let i = first(); i < spreads(); i++) { const b = document.createElement('button'), d = document.createElement('div'), n = i < 0 ? [1] : pagesOf(i).filter(n => n <= doc.n); b.dataset.i = i; const label = n.filter(Boolean).map(num); for (const q of n) { const k = document.createElement('canvas'); k.dataset.n = q; if (!q) k.style.background = sheet(); k.style.height = h + 'px'; k.width = k.height = 1; k.style.width = w + 'px'; d.append(k); } b.append(d, i < 0 ? 'Cover' : label.join(book ? ', ' : '–')); b.setAttribute('aria-label', i < 0 ? 'Close the book' : word().trim() + (label.length > 1 ? 's ' : ' ') + label.join(' and ')); b.onclick = () => go(i); el.append(b); seer.observe(b); }
  badges(); mark();
 }
-function badges() { for (const b of $('strip').children) { const has = by('d' + b.dataset.i).length, e = b.querySelector('b'); if (has && !e) b.append(Object.assign(document.createElement('b'), { title: 'Has scrap work' })); if (!has && e) e.remove(); } }
+function badges() { for (const b of $('strip').children) { const has = !!by('d' + b.dataset.i).length; if (has == !!b.dot) continue; if (has) b.append(b.dot = Object.assign(document.createElement('b'), { title: 'Has scrap work' })); else { b.dot.remove(); b.dot = null; } } }
 function mark() { const el = $('strip'); for (const b of el.children) { const on = b.dataset.i == spread; b.setAttribute('aria-pressed', on); if (on) el.scrollTo({ left: b.offsetLeft - el.offsetLeft - el.clientWidth / 2 + b.offsetWidth / 2, behavior: calm.matches ? 'auto' : 'smooth' }); } }
 function after() { mark(); buttons(); position(); draw(); settle(); }
 
@@ -862,7 +918,7 @@ function contents() {
  if (form) {
   const done = () => { form.ok = true; commit(); contents(); }, f = field({ id: 'lname', ariaLabel: 'Booklet name', value: form.name, placeholder: 'Exam prep, formulas…', maxLength: 60, oninput: () => { form.name = f.value; }, onclick: () => { if (l && !form?.fresh && f.value == l.name) f.select(); } }, done);
   body.append(el('label', {}, 'Booklet name'), f, swatches(form.c, i => { form.c = i; }), el('div', { className: 'rowf end' },
-   !form.fresh && el('button', { id: 'ldel', onclick: () => { if (!form.sure) { form.sure = true; return contents(); } drop(l); } }, form.sure ? 'Delete it and its bookmarks?' : 'Delete'), el('button', { onclick: () => { form = null; contents(); } }, 'Cancel'), el('button', { className: 'go', id: 'lok', onclick: done }, form.fresh ? 'Create' : 'Save')));
+   !form.fresh && el('button', { id: 'ldel', onclick: () => { if (!form.sure) { form.sure = true; return contents(); } drop(l); } }, form.sure ? full().some(s => s.a.startsWith('b' + l.id + ':')) ? 'Delete it, its bookmarks and its desk notes?' : 'Delete it and its bookmarks?' : 'Delete'), el('button', { onclick: () => { form = null; contents(); } }, 'Cancel'), el('button', { className: 'go', id: 'lok', onclick: done }, form.fresh ? 'Create' : 'Save')));
   return;
  }
  if (tab == 'orig') { const d = root(), list = d.outline?.length ? d.outline : Array.from({ length: d.n }, (_, i) => [baseNum(i + 1) == 'Cover' ? 'Cover' : word() + baseNum(i + 1), i + 1]); 
@@ -981,5 +1037,5 @@ const saved = host.options(); notes = !!saved.side; finger = !!saved.finger; pap
 opts(); lastDark = dark(); bar(); size_(); toast('Opening…', 60000);
 const sizeWatch = new ResizeObserver(size_); sizeWatch.observe(R);
 function rename(name) { root().name = name; if (!book) $('name').querySelector('span').textContent = name; tabs_(); }
-return { open, adopt, adoptShared, addSecond, adoptSecond, second: () => G2?.path, secondMoved: (from, to, name) => { if (G2?.path == from) { G2.path = to; if (G2.doc) G2.doc.name = name; tabs_(); save(); draw(); } }, rename, theme, destroy, flush: store, goto: show_page, fail: m => toast(m, 1e8) };
+return { busy: () => !!(cur || flip || naming || editing || form), open, adopt, adoptShared, addSecond, adoptSecond, second: () => G2?.path, secondMoved: (from, to, name) => { if (G2?.path == from) { G2.path = to; if (G2.doc) G2.doc.name = name; tabs_(); save(); draw(); } }, rename, theme, destroy, flush: store, goto: show_page, fail: m => toast(m, 1e8) };
 }

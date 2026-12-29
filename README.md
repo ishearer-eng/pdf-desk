@@ -39,7 +39,7 @@ Tap Data sheet, or drag it upwards, to pull up a sheet you can write on over any
 
 ## Where your work is saved
 
-`Paper.pdf` gets a note beside it called `Paper.desk.md`. It lists your booklets and bookmarks as links, followed by the ink. Anything you write above the PDF Desk section is kept. These files are hidden from the file list; turn on Show notes files in the file list in the plugin's settings to see them. The PDF itself is never changed.
+`Paper.pdf` gets a note beside it called `Paper.desk.md`. It lists your booklets and bookmarks as links, followed by the ink. Anything you write above the PDF Desk section is kept. These files are hidden from the file list; turn on Show notes files in the file list in the plugin's settings to see them. The PDF itself is never changed. If you import a PDF that is already in your vault, it is opened instead of copied; if it has the same name but is different, you can replace the old one and keep your notes. Notes left behind by a deleted PDF are listed in the plugin's settings, where you can give them to another PDF or delete them.
 
 ## Develop
 
