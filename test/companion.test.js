@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { companionPath, decodeStroke, encodeStroke, parseCompanion, patchCompanion, updateCompanion, updateShared } from '../src/companion.js';
+import { companionPath, decodeStroke, encodeStroke, parseCompanion, merge, patchCompanion, updateCompanion, updateShared } from '../src/companion.js';
 
 const data = { lists: [{ id: 'a', name: 'Exam [prep] 100%% sure', c: 1 }], marks: [{ id: 'm2', n: 8, name: 'Free fall', c: 1, l: 'a' }, { id: 'm1', n: 1, name: 'Start | here', c: 2, l: 'a' }], ink: [['p2', 'pen', 0, '10 20 65 3 -4 60'], ['d0', 'hi', 1, '-5 5 700']], titles: { 8: '7', 1: 'Cover' } };
 const strip = ({ titles, ...d }) => d;
@@ -45,4 +45,14 @@ test('patching another PDF changes only its strokes', () => {
  const text = 'Mine\n\n' + updateCompanion('', d, 'P.pdf'), out = patchCompanion(text, { add: [['p3', 'pen', 1, '9 9 9']], del: [['p2', 'pen', 0, '1 1 1']], n: 5 }, 'P.pdf'), got = parseCompanion(out);
  assert.match(out, /^Mine/); assert.match(out, /page 2\)/); assert.deepEqual(got, { ...d, ink: [d.ink[1], d.ink[2], ['p3', 'pen', 1, '9 9 9']] });
  assert.throws(() => patchCompanion(text.replace(/pdf-desk-data \d/, 'pdf-desk-data 9'), { add: [], del: [] }, 'P.pdf'));
+});
+test('a save keeps what others wrote', () => {
+ const S = n => ['p1', 'pen', 0, n + ' 1 1'], L = (id, name = id) => ({ id, name }), D = (ink, lists, marks = [], sheets = []) => ({ ink, lists, marks, sheets });
+ const base = D([S(1), S(2), S(2)], [L('a'), L('b')], [L('m')], [L('s')]);
+ const got = merge(base, D([S(2), S(3)], [L('a', 'mine'), L('b')], [], [L('s')]), D([S(1), S(2), S(2), S(4)], [L('a'), L('b', 'theirs'), L('c')], [L('m')], [L('t'), L('s')]));
+ assert.deepEqual(got, D([S(2), S(4), S(3)], [L('a', 'mine'), L('b', 'theirs'), L('c')], [], [L('t'), L('s')]));
+ assert.deepEqual(merge(null, D([S(1)], [L('a')]), D([S(2)], [L('b')])), D([S(2), S(1)], [L('b'), L('a')]));
+ assert.deepEqual(merge(base, base, D([S(9)], [], [], [])), D([S(9), S(1), S(2), S(2)], base.lists, base.marks, base.sheets)); // started afresh elsewhere
+ assert.deepEqual(merge(D([S(1)], [], [], [L('s')]), D([S(1)], [], [], [L('s')]), D([S(9)], [])), D([S(9), S(1)], [], [], [L('s')]));
+ assert.deepEqual(merge(base, base, D([S(1)], [L('a')])), D([S(1)], [L('a')])); // deleted elsewhere
 });

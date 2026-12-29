@@ -1,5 +1,5 @@
 // The reading and writing surface. It knows nothing about Obsidian: everything outside the pane goes through `host`.
-import { encodeStroke, decodeStroke } from './companion.js';
+import { encodeStroke, decodeStroke, lacks, merge, same } from './companion.js';
 
 const TEMPLATE = `<canvas id="pd-base" class="lay"></canvas><canvas id="pd-live" class="lay"></canvas>
 <div id="pd-top" class="bar">
@@ -135,10 +135,13 @@ function act(op, done) { if (inB) return outG(() => act(op, done)); const all = 
 function history(from, to, back) { if (flip || cur || !from.length) return; const op = from.pop(); sel = null; showSel(); if (isSheet(op.s)) S.k = op.s; else if (op.s == 'g') G2.spread = op.gs; else if (op.s != spread) jump(op.s); apply(op, back); if (isSheet(op.s)) { if (!S.on) pull(true); else { tabs_(); lay(); } } to.push(op); buttons(); draw(); }
 
 /* ---------- saving ---------- */
-let sharedKey = ''; // the shared data sheets as last loaded or saved
+let seen = null, seenS = null; // this PDF's notes and the shared sheets as last read or saved, so a save can tell what was changed here
+let late = null, lateS = null; // changes from elsewhere that wait for the pen to lift
+let beyond = []; // bookmarks past the last page, kept in case the PDF was swapped for a shorter one
 let saveT = 0;
-const pack = () => ({ up, lists: lists.map(l => ({ ...l })), marks: marks.map(m => ({ ...m })), ink: full().filter(s => !isShared(s.a) && !isG(s.a)).map(encodeStroke), ...(G2 && { guest: { path: G2.path, x: r2(G2.x), y: r2(G2.y), k: Math.round(G2.k * 1e4) / 1e4, s: G2.spread } }), sheets: sheets.filter(q => !isShared(q.id)).map(q => ({ ...q })), titles: Object.fromEntries(marks.map(m => [m.n, String(baseNum(m.n))])) });
-function store() { clearTimeout(saveT); saveT = 0; if (loading || !dirty_) return; dirty_ = false; host.save(pack()); storeG(); const s = sharedNow(), k = JSON.stringify(s); if (k != sharedKey) { sharedKey = k; host.saveShared(s); } }
+const pack = () => ({ up, lists: lists.map(l => ({ ...l })), marks: [...marks, ...beyond].map(m => ({ ...m })), ink: full().filter(s => !isShared(s.a) && !isG(s.a)).map(encodeStroke), ...(G2 && { guest: { path: G2.path, x: r2(G2.x), y: r2(G2.y), k: Math.round(G2.k * 1e4) / 1e4, s: G2.spread } }), sheets: sheets.filter(q => !isShared(q.id)).map(q => ({ ...q })), titles: Object.fromEntries([...marks, ...beyond].map(m => [m.n, String(baseNum(m.n))])) });
+function store() { clearTimeout(saveT); saveT = 0; if (loading || !dirty_) return; dirty_ = false; const p = pack(); host.save(p, seen); if (late) late = merge(seen, p, late); seen = p; storeG();
+ const s = sharedNow(); if (!same(s, seenS)) { host.saveShared(s, seenS); if (lateS) lateS = merge(seenS, s, lateS); seenS = s; } }
 function save() { if (loading) return; dirty_ = true; clearTimeout(saveT); saveT = setTimeout(store, 1500); }
 const position = () => loading || host.savePosition(book ? book.at : spread);
 document.addEventListener('visibilitychange', () => document.hidden && store(), { signal });
@@ -261,13 +264,13 @@ const SZ_ = () => S.r.w / SW * S.z; // screen pixels per sheet unit
 let sheets = []; const scrolls = {}, TOP = { x: 0, y: 0, z: 1 }; // where each sheet was left
 const FIRST = { sheet: 'This PDF', shared: 'All PDFs' }, isSheet = a => /^(sheet|shared)(:|$)/.test(a), isShared = a => /^shared(:|$)/.test(a);
 const sheetList = () => ['sheet', 'shared'].flatMap(k => [sheets.find(q => q.id == k) || { id: k, name: FIRST[k] }, ...sheets.filter(q => q.id.startsWith(k + ':'))]), sheetName = k => sheetList().find(q => q.id == k)?.name;
-const sharedNow = () => ({ ink: ink.filter(s => isShared(s.a)).map(encodeStroke), sheets: sheets.filter(q => isShared(q.id)).map(q => ({ ...q })) });
+const sharedNow = () => ({ lists: [], marks: [], ink: ink.filter(s => isShared(s.a)).map(encodeStroke), sheets: sheets.filter(q => isShared(q.id)).map(q => ({ ...q })) });
 const overS = (x, y) => S.on && S.r && x > S.r.x && x < S.r.x + S.r.w && y > S.r.y && y < S.r.b;
 function within(f) {
  if (inS) return f(); const r = S.r, z = SZ_(); home = cam; inS = true; cam = { z, x: S.x + (W / 2 - r.x) / z, y: S.y + (H / 2 - r.y - HEAD) / z };
  try { return f(); } finally { cam = home; inS = false; }
 }
-function frame() { if (inB) return outG(frame); const c = cam; if (inS) cam = home; scene(); cam = c; if (S.t && S.r) within(sheetTo); barG(); }
+function frame() { if (gone) return; if (inB) return outG(frame); const c = cam; if (inS) cam = home; scene(); cam = c; if (S.t && S.r) within(sheetTo); barG(); }
 function sheetTo() {
  const c = B, r = S.r, dk = dark(), z = SZ_(); c.setTransform(D, 0, 0, D, 0, 0); c.save();
  for (const [o, a] of [[14, .04], [8, .06], [3, .09]]) { c.fillStyle = `rgba(0,0,0,${a * (dk ? 2 : 1)})`; c.beginPath(); c.roundRect(r.x - o, r.y - o / 2, r.w + 2 * o, r.b - r.y + o, 16); c.fill(); }
@@ -389,7 +392,6 @@ async function croppedG(p) { // a piece of the second book is kept as a picture,
 }
 // Saving sends only what was added and removed since the last time, so everything else in the other PDF's notes stays as it is there.
 const inkG = () => ink.filter(s => isG(s.a)).map(s => { const q = encodeStroke(s); q[0] = q[0].slice(2); return q; });
-function lacks(p, q) { const n = new Map(); for (const s of q) { const k = s.join(); n.set(k, (n.get(k) || 0) + 1); } return p.filter(s => { const k = s.join(), c = n.get(k) || 0; if (c) n.set(k, c - 1); return !c; }); } // what is in p and not in q
 function storeG() { if (!G2?.doc || G2.locked) return; const now = inkG(), add = lacks(now, G2.saved), del = lacks(G2.saved, now); if (!add.length && !del.length) return; G2.saved = now; host.saveSecond(G2.path, { add, del, up: G2.up, n: G2.doc.n }); }
 const pageInk = data => (data?.ink || []).filter(s => /^p\d/.test(s[0]));
 function adoptSecond(path, data) { // its notes changed: from its own tab, another device, or this desk
@@ -903,11 +905,12 @@ $('exit').onclick = () => { pops(); leave(); };
 
 /* ---------- documents ---------- */
 // data is what host.save was last given (or null); at is the spread to reopen on
+function setMarks(all, n) { marks = all.filter(m => m.n <= n).map(m => ({ ...m })); beyond = all.filter(m => m.n > n); }
 function load(d, data, at, shared) {
  if (flip) finish(false); stop(); loading = false; book = null; doc = d; PW = d.w; PH = d.h; up = PW > PH; NW = up ? 280 : 190; R.classList.toggle('is-up', up);
- lists = data?.lists || []; marks = (data?.marks || []).filter(m => m.n <= d.n); tab = 'orig'; form = null; lastList = null;
+ seen = data; late = lateS = null; lists = (data?.lists || []).map(l => ({ ...l })); setMarks(data?.marks || [], d.n); tab = 'orig'; form = null; lastList = null;
  if (up) for (const m of marks) if (m.name == 'Page ' + (m.n - 1)) m.name = 'Slide ' + m.n; // names suggested before slides were numbered from the title
- sheets = [...(data?.sheets || []), ...(shared?.sheets || [])].map(q => ({ ...q })); show(d, incoming(data).concat((shared?.ink || []).map(decodeStroke)), at ?? -1); sharedKey = JSON.stringify(sharedNow()); tabs_(); if (shut()) { hinting = true; toast(up ? 'Tap the slide to open. Swipe up for the next ones.' : 'Tap the cover to open the book.', 9000); } else $('toast').hidden = true;
+ sheets = [...(data?.sheets || []), ...(shared?.sheets || [])].map(q => ({ ...q })); show(d, incoming(data).concat((shared?.ink || []).map(decodeStroke)), at ?? -1); seenS = shared; tabs_(); if (shut()) { hinting = true; toast(up ? 'Tap the slide to open. Swipe up for the next ones.' : 'Tap the cover to open the book.', 9000); } else $('toast').hidden = true;
  placeG(data?.guest);
  if (tucked() && !host.options().sideTold) { host.saveOptions({ sideTold: true }); hinting = false; toast('This PDF has writing in its side notes, which are now off. Turn them on in the ⋯ menu.', 9000); }
 }
@@ -922,16 +925,15 @@ function incoming(data) {
   return { ...s, p: p.map((v, i) => i % 3 == 0 ? v + dx : i % 3 == 1 ? v + dy : v) };
  });
 }
-// The notes file changed on disk, for example through sync. Unsaved work here is merged in, never dropped.
-function adopt(data) {
- if (loading || gone) return; if (cur || flip || editing || form || naming) return void setTimeout(() => adopt(data), 700);
- const mine = dirty_, key = s => encodeStroke(s).join(), was = { v: view, c: { ...cam }, s: book ? book.at : spread, b: book?.id, k: spread }, old = full().map(s => ({ ...s, key: undefined }));
- const got = incoming(data), join = (p, q) => p.concat(q.filter(x => !p.some(y => y.id == x.id)));
- if (mine) { const have = new Set(got.map(key)); got.push(...old.filter(s => !have.has(key(s)))); } else got.push(...old.filter(s => isShared(s.a) || isG(s.a)));
- const theirs = (data.sheets || []).map(q => ({ ...q })); sheets = [...(mine ? join(theirs, sheets.filter(q => !isShared(q.id))) : theirs), ...sheets.filter(q => isShared(q.id))]; tabs_();
- lists = mine ? join(data.lists, lists) : data.lists; marks = (mine ? join(data.marks, marks) : data.marks).filter(m => m.n <= root().n);
- const d = root(); book = null; doc = d; show(d, got, was.s, was.v);
- if (was.b && listOf(was.b) && inList(was.b).length) { read(was.b); spread = clamp(was.k, first(), spreads() - 1); view = was.v; after(); } cam = was.c; draw(); settle(); if (!mine) { dirty_ = false; clearTimeout(saveT); saveT = 0; placeG(data.guest); }
+// The notes file changed on disk, for example through sync. What changed here since the last save is kept, and so is what changed there.
+function adopt(data) { if (loading || gone) return; const wait = !!late; late = data; if (!wait) takeIn(); }
+function takeIn() {
+ if (gone || !late) return; if (cur || flip || editing || form || naming) return void setTimeout(takeIn, 700);
+ const data = late, moved = q => q && up && !q.up ? { ...q, up, ink: incoming(q).map(encodeStroke) } : q, was = { v: view, c: { ...cam }, s: book ? book.at : spread, b: book?.id, k: spread }, rest = full().filter(s => isShared(s.a) || isG(s.a)).map(s => ({ ...s, key: undefined }));
+ const all = merge(moved(seen), pack(), moved(data)), mine = !same(all, data); late = null; seen = data;
+ sheets = [...(all.sheets || []).map(q => ({ ...q })), ...sheets.filter(q => isShared(q.id))]; tabs_(); lists = all.lists.map(l => ({ ...l })); setMarks(all.marks, root().n);
+ const d = root(); book = null; doc = d; show(d, all.ink.map(decodeStroke).concat(rest), was.s, was.v);
+ if (was.b && listOf(was.b) && inList(was.b).length) { read(was.b); spread = clamp(was.k, first(), spreads() - 1); view = was.v; after(); } cam = was.c; draw(); settle(); placeG(all.guest); if (mine) save();
 }
 function show(d, list, at, v = 'spread') {
  doc = d; sel = crop = null; forget(); showSel(); undo = []; redo = []; for (const h of cache.values()) h.k.width = 0; cache.clear(); queue = queue.filter(j => (j.r?.(), false)); ink = list; spread = clamp(at, first(), spreads() - 1); reindex();
@@ -953,12 +955,12 @@ async function open(file, name, data, at, page, shared) { // file: a PDF.js docu
   try { await walk(await pdf.getOutline(), 0); } catch {} if (!gone && out.length) { d.outline = out; if (!form) contents(); }
  }, 500);
 }
-function adoptShared(data) { // the shared sheets were changed from another PDF or device
- if (loading || gone) return; if (cur || flip || sel?.sheet || naming) return void setTimeout(() => adoptShared(data), 700);
- const now = ink.filter(s => isShared(s.a)), k = s => encodeStroke(s).join(), mine = JSON.stringify(sharedNow()) != sharedKey, have = new Set(data.ink.map(q => q.join())), own = sheets.filter(q => isShared(q.id));
- ink = ink.filter(s => !isShared(s.a)).concat(data.ink.map(decodeStroke), mine ? now.filter(s => !have.has(k(s))) : []);
- sheets = sheets.filter(q => !isShared(q.id)).concat((data.sheets || []).map(q => ({ ...q })), mine ? own.filter(q => !(data.sheets || []).some(x => x.id == q.id)) : []);
- undo = undo.filter(o => !isShared(String(o.s))); redo = redo.filter(o => !isShared(String(o.s))); sharedKey = JSON.stringify({ ink: data.ink, sheets: data.sheets || [] }); reindex(); if (mine) save(); buttons(); tabs_();
+function adoptShared(data) { if (loading || gone) return; const wait = !!lateS; lateS = data; if (!wait) takeShared(); } // the shared sheets were changed from another PDF or device
+function takeShared() {
+ if (gone || !lateS) return; if (cur || flip || sel?.sheet || naming) return void setTimeout(takeShared, 700);
+ const data = lateS, all = merge(seenS, sharedNow(), data), mine = !same(all, data); lateS = null; seenS = data;
+ ink = ink.filter(s => !isShared(s.a)).concat(all.ink.map(decodeStroke)); sheets = sheets.filter(q => !isShared(q.id)).concat((all.sheets || []).map(q => ({ ...q })));
+ undo = undo.filter(o => !isShared(String(o.s))); redo = redo.filter(o => !isShared(String(o.s))); reindex(); if (mine) save(); buttons(); tabs_();
 }
 function show_page(n) { // jump straight to a PDF page, for links
  if (loading) return; n = clamp(n, 1, root().n); if (book) return leave(n); if (flip) finish(false); stop(); jump(spreadOf(n)); cam = shut() ? coverCam() : view == 'focus' ? focusCam(n) : camFor(view); hint(); buttons(); draw();

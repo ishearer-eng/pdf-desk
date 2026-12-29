@@ -43,6 +43,24 @@ export function updateCompanion(text, data, pdfPath) {
  return `Notes for [[${pdfPath}]].\n\n${block}\n`;
 }
 
+// Comparing and joining saved data. A save never simply replaces what is on disk: another tab or device may have written there first.
+const parts = d => [d?.ink || [], d?.lists || [], d?.marks || [], d?.sheets || [], d?.guest || null];
+export const same = (p, q) => JSON.stringify(parts(p)) == JSON.stringify(parts(q));
+export function lacks(p, q) { const n = new Map(); for (const s of q) { const k = s.join(); n.set(k, (n.get(k) || 0) + 1); } return p.filter(s => { const k = s.join(), c = n.get(k) || 0; if (c) n.set(k, c - 1); return !c; }); } // what is in p and not in q
+/** Takes what changed from base to mine and does the same to theirs. */
+export function merge(base, mine, theirs) {
+ if (!theirs || same(base, theirs)) return mine;
+ const ids = d => [...(d?.lists || []), ...(d?.marks || []), ...(d?.sheets || [])].map(x => [x.id]), size = d => (d?.ink?.length || 0) + ids(d).length;
+ // Theirs shares nothing with what we knew: it was started afresh on a device that had not received the notes yet. Keep both.
+ if ((size(base) > 4 || ids(base).length) && size(theirs) && lacks(theirs.ink, base.ink).length == theirs.ink.length && lacks(ids(theirs), ids(base)).length == ids(theirs).length) base = null;
+ const by = (k, b = base?.[k] || [], m = mine[k] || [], t = theirs[k] || []) => {
+  const at = (l, id) => l.find(x => x.id == id), eq = (p, q) => JSON.stringify(p) == JSON.stringify(q);
+  return t.filter(x => !at(b, x.id) || at(m, x.id)).map(x => { const y = at(m, x.id); return y && !eq(y, at(b, x.id)) ? y : x; }).concat(m.filter(x => !at(t, x.id) && (!at(b, x.id) || !eq(x, at(b, x.id)))));
+ };
+ const was = base?.ink || [], gone = lacks(was, mine.ink), kept = lacks(theirs.ink, gone), add = lacks(lacks(mine.ink, was), kept), guest = JSON.stringify(mine.guest) != JSON.stringify(base?.guest) ? mine.guest : theirs.guest;
+ const { guest: _, ...rest } = mine; return { ...rest, lists: by('lists'), marks: by('marks'), sheets: by('sheets'), ink: kept.concat(add), ...(guest && { guest }) };
+}
+
 // Add and remove single strokes, leaving everything else in the notes as it is. Used for a PDF that lies on another one's desk.
 export function patchCompanion(text, { add, del, up, n }, pdfPath) {
  const data = (text && parseCompanion(text)) || { ink: [], lists: [], marks: [], up }, out = del.map(s => s.join()), ink = data.ink.filter(s => { const i = out.indexOf(s.join()); if (i < 0) return true; out.splice(i, 1); return false; });
